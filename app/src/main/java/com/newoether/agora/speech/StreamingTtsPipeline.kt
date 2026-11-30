@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -42,10 +43,19 @@ internal class StreamingTtsPipeline(
     private var chunkChannel: Channel<String>? = null
     private var workerJob: Job? = null
     private var activeAbort: AtomicBoolean? = null
+    private var activeConfig: TextToSpeechConfig? = null
+    @Volatile
+    private var inputFinished = false
+    @Volatile
+    private var suspended = false
+    private val pendingChunks = ArrayDeque<String>()
     @Volatile
     private var speakingNow = false
     @Volatile
     private var ducked = false
+    @Volatile
+    private var gain = 1.0f
+    private var rampJob: Job? = null
 
     val isSpeaking: Boolean get() = speakingNow
 
@@ -54,48 +64,138 @@ internal class StreamingTtsPipeline(
         stopNow()
         val abort = AtomicBoolean(false)
         val channel = Channel<String>(capacity = Channel.UNLIMITED)
-        ducked = false
-        player.setVolume(1.0f)
+        setGainNow(1.0f)
         player.reset()
         synchronized(lock) {
+            activeConfig = config
             activeAbort = abort
             chunkChannel = channel
+            suspended = false
+            inputFinished = false
+            pendingChunks.clear()
             workerJob = scope.launch {
                 runTurnLoop(config, channel, abort)
             }
         }
     }
 
-    /** Enqueues one freshly chunked sentence for immediate synthesis and playback. */
+    /**
+     * Enqueues one freshly chunked sentence for immediate synthesis and playback. While playback is
+     * suspended the text waits here instead of being synthesized, so a hold stays cheap and the
+     * reply still reaches the user once playback resumes.
+     */
     fun enqueueChunk(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
-        synchronized(lock) { chunkChannel }?.trySend(clean)
+        synchronized(lock) {
+            if (suspended) {
+                pendingChunks.addLast(clean)
+                return
+            }
+            chunkChannel?.trySend(clean)
+        }
     }
 
     /** Signals that no more text will arrive for the current assistant turn. */
     fun finishInput() {
-        synchronized(lock) { chunkChannel }?.close()
+        synchronized(lock) {
+            inputFinished = true
+            if (!suspended) chunkChannel?.close()
+        }
+    }
+
+    /**
+     * Reversible stage of barge-in: the track pauses on the sample it is playing, already written
+     * frames stay buffered, and new reply text queues without being synthesized.
+     */
+    fun suspendPlayback() {
+        synchronized(lock) {
+            if (suspended) return
+            suspended = true
+        }
+        player.pause()
+        DebugLog.voiceStage("tts suspend speaking=$speakingNow")
+    }
+
+    /**
+     * Restores a suspended turn: queued text goes back into synthesis, the track continues from the
+     * buffered sample, and volume ramps back up. Safe to call when nothing is suspended.
+     */
+    fun resumePlayback() {
+        synchronized(lock) {
+            if (!suspended) return
+            suspended = false
+            val config = activeConfig
+            if (chunkChannel == null && config != null && (pendingChunks.isNotEmpty() || inputFinished)) {
+                val abort = AtomicBoolean(false)
+                val channel = Channel<String>(capacity = Channel.UNLIMITED)
+                activeAbort = abort
+                chunkChannel = channel
+                workerJob = scope.launch {
+                    runTurnLoop(config, channel, abort)
+                }
+            }
+            val channel = chunkChannel
+            if (channel == null) {
+                pendingChunks.clear()
+            } else {
+                while (pendingChunks.isNotEmpty()) {
+                    channel.trySend(pendingChunks.removeFirst())
+                }
+                if (inputFinished) channel.close()
+            }
+        }
+        player.resume()
+        ducked = false
+        rampTo(1.0f, UNDUCK_RAMP_MS)
+        DebugLog.voiceStage("tts resume speaking=$speakingNow")
     }
 
     /** Plays a short, soft thinking chime through the communication track while waiting for LLM. */
     fun playThinkingChime() {
         if (speakingNow) return
         val chime = VoiceSpectrumAnalyzer.generateThinkingChimePcm16(24_000)
-        player.setVolume(if (ducked) DUCK_GAIN else 1.0f)
         player.writePcm16(chime, sampleRate = 24_000)
     }
 
-    /** Immediately lowers playback volume when user speech starts (stage 1 barge-in). */
+    /** Fades playback down when user speech starts (stage 1 barge-in). */
     fun duck() {
         ducked = true
-        player.setVolume(DUCK_GAIN)
+        rampTo(DUCK_GAIN, DUCK_RAMP_MS)
     }
 
-    /** Restores full playback volume after a false alarm or backchannel acknowledgement. */
+    /** Fades full playback volume back in after a false alarm or backchannel acknowledgement. */
     fun unduck() {
         ducked = false
-        player.setVolume(1.0f)
+        rampTo(1.0f, UNDUCK_RAMP_MS)
+    }
+
+    /**
+     * Steps the gain toward [target] so the voice never jumps between levels. A newer ramp replaces
+     * the running one and starts from wherever that one reached.
+     */
+    private fun rampTo(target: Float, durationMs: Long) {
+        synchronized(lock) {
+            rampJob?.cancel()
+            val start = gain
+            rampJob = scope.launch {
+                for (step in 1..RAMP_STEPS) {
+                    delay(durationMs / RAMP_STEPS)
+                    gain = start + (target - start) * step / RAMP_STEPS
+                    player.setVolume(gain)
+                }
+            }
+        }
+    }
+
+    private fun setGainNow(value: Float) {
+        synchronized(lock) {
+            rampJob?.cancel()
+            rampJob = null
+        }
+        ducked = false
+        gain = value
+        player.setVolume(value)
     }
 
     /** Immediately halts synthesis and flushes audio playback (stage 2 barge-in or hangup). */
@@ -105,6 +205,10 @@ internal class StreamingTtsPipeline(
             activeAbort = null
             chunkChannel = null
             workerJob = null
+            activeConfig = null
+            suspended = false
+            inputFinished = false
+            pendingChunks.clear()
             triple
         }
         abort?.set(true)
@@ -112,7 +216,7 @@ internal class StreamingTtsPipeline(
         job?.cancel()
         player.stopNow()
         systemEngine.stop()
-        ducked = false
+        setGainNow(1.0f)
         setSpeaking(false)
     }
 
@@ -182,5 +286,8 @@ internal class StreamingTtsPipeline(
     companion object {
         private const val TAG = "StreamingTtsPipeline"
         const val DUCK_GAIN = 0.14f
+        private const val DUCK_RAMP_MS = 80L
+        private const val UNDUCK_RAMP_MS = 160L
+        private const val RAMP_STEPS = 8
     }
 }
