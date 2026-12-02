@@ -30,12 +30,21 @@ internal class StreamingTtsPipeline(
     private val onSpectrum: (List<Float>) -> Unit,
     private val onSpeakingChanged: (Boolean) -> Unit,
     private val onError: (String) -> Unit,
+    /** Awaited once per turn before the first audio frame, so a spoken filler can finish first. */
+    private val suspendBeforeFirstAudio: suspend () -> Unit = {},
 ) {
+    /**
+     * Envelope of what this pipeline writes to the speaker. The duplex engine reads it to tell the
+     * user's voice from residual echo; declaring it before the player keeps the write callback valid.
+     */
+    internal val playbackReference = PlaybackEchoReference()
+
     private val player = PcmAudioPlayer(
         context = context.applicationContext,
         communicationMode = true,
         onPlaybackPcm = { bytes, offset, length, sampleRate ->
             onSpectrum(spectrumAnalyzer.processPcm16Bytes(bytes, offset, length, sampleRate))
+            playbackReference.pushPcm16Le(bytes, offset, length)
         },
     )
 
@@ -215,6 +224,7 @@ internal class StreamingTtsPipeline(
         channel?.close()
         job?.cancel()
         player.stopNow()
+        playbackReference.clear()
         systemEngine.stop()
         setGainNow(1.0f)
         setSpeaking(false)
@@ -226,6 +236,7 @@ internal class StreamingTtsPipeline(
         aborted: AtomicBoolean,
     ) {
         var anyAudioQueued = false
+        var awaitedFiller = false
         try {
             val onFirstAudio = {
                 if (!aborted.get()) {
@@ -235,6 +246,13 @@ internal class StreamingTtsPipeline(
             }
             for (chunk in channel) {
                 if (aborted.get()) break
+                if (!awaitedFiller) {
+                    awaitedFiller = true
+                    DebugLog.voiceStage("tts await filler begin")
+                    suspendBeforeFirstAudio()
+                    DebugLog.voiceStage("tts await filler end")
+                    if (aborted.get()) break
+                }
                 when (config.type) {
                     SpeechEngineType.CLOUD -> {
                         CloudTtsClient.speak(config, listOf(chunk), player, aborted, onFirstAudio)
