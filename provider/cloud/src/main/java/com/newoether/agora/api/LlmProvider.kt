@@ -48,7 +48,8 @@ data class OpenAiReasoning(
     val effort: String? = null,
     val summary: String? = null,
     @SerialName("max_tokens") val maxTokens: Int? = null,
-    val enabled: Boolean? = null
+    val enabled: Boolean? = null,
+    val experimental: JsonObject? = null,
 )
 
 @Serializable
@@ -71,6 +72,7 @@ data class OpenAiResponsesRequest(
     @SerialName("max_output_tokens") val maxOutputTokens: Int? = null,
     @SerialName("top_p") val topP: Float? = null,
     @SerialName("prompt_cache_key") val promptCacheKey: String? = null,
+    @SerialName("prompt_cache_options") val promptCacheOptions: JsonObject? = null,
     /** ChatGPT-plan transport only: stateless requests, replayed reasoning, system prompt. */
     val store: Boolean? = null,
     val include: List<String>? = null,
@@ -105,6 +107,7 @@ data class OpenAiResponseTool(
     val name: String? = null,
     val description: String? = null,
     val parameters: ToolParameters? = null,
+    val strict: Boolean? = null,
     /** Members of a `namespace` tool group. */
     val tools: List<OpenAiResponseTool>? = null,
 )
@@ -156,6 +159,8 @@ data class OpenAiResponseEnvelope(
     val error: OpenAiError? = null,
     @SerialName("incomplete_details") val incompleteDetails: OpenAiResponseIncompleteDetails? = null,
     val usage: OpenAiResponseUsage? = null,
+    @SerialName("service_tier") val serviceTier: String? = null,
+    @SerialName("prompt_cache_retention") val promptCacheRetention: String? = null,
 )
 
 @Serializable
@@ -174,6 +179,7 @@ data class OpenAiResponseUsage(
 @Serializable
 data class OpenAiResponseInputTokenDetails(
     @SerialName("cached_tokens") val cachedTokens: Int? = null,
+    @SerialName("cache_write_tokens") val cacheWriteTokens: Int? = null,
 )
 
 @Serializable
@@ -189,7 +195,7 @@ internal fun OpenAiResponseUsage.toTokenUsage(): TokenUsage {
         totalTokenCount = (totalTokens ?: listOfNotNull(input, output).sum()).coerceAtLeast(0),
         inputTokenCount = input,
         cachedInputTokenCount = cached,
-        cacheWriteInputTokenCount = cacheWriteTokens?.coerceAtLeast(0),
+        cacheWriteInputTokenCount = (inputTokensDetails?.cacheWriteTokens ?: cacheWriteTokens)?.coerceAtLeast(0),
         uncachedInputTokenCount = if (input != null && cached != null) {
             (input - cached).coerceAtLeast(0)
         } else null,
