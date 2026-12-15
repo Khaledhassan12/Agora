@@ -188,6 +188,7 @@
     <string name="thinking_effort_desc">Điều khiển mức độ mô hình suy luận kỹ càng trước khi trả lời</string>
     <string name="thinking_use_budget">Sử dụng giới hạn suy nghĩ</string>
     <string name="thinking_budget_input_label">Giới hạn (token)</string>
+    <string name="thinking_control_on">Bật</string>
     <string name="thinking_control_off">Tắt</string>
     <string name="thinking_control_auto">Tự động</string>
     <string name="thinking_control_quick">Nhanh</string>
@@ -328,10 +329,8 @@
     <string name="sandbox_verifying_rootfs">Đang xác minh bản tải xuống…</string>
     <string name="sandbox_validating_rootfs">Đang xác thực hệ thống Linux…</string>
     <string name="sandbox_preparing_rootfs">Đang chuẩn bị…</string>
-    <string name="sandbox_mirror">Nguồn phần mềm</string>
     <string name="sandbox_mirror_desc">Tải hệ thống Linux và các gói từ nguồn này</string>
     <string name="sandbox_mirror_official">Chính thức</string>
-    <string name="sandbox_mirror_tuna">Gương Trung Quốc (TUNA)</string>
     <string name="sandbox_mirror_applied">Đã cập nhật nguồn gói</string>
     <string name="sandbox_mirror_failed">Không thể cập nhật nguồn gói</string>
     <string name="sandbox_install_failed">Cài đặt thất bại</string>
@@ -380,6 +379,7 @@
     <string name="generating_response">Đang tạo phản hồi…</string>
     <string name="transcription_label">Chuyển tả hình ảnh</string>
     <string name="transcription_label_numbered">Chuyển tả hình ảnh %1$d</string>
+    <string name="gguf_vision">Thị giác +%1$s</string>
     <string name="provider_vision_badge">Thị giác</string>
     <string name="prompt_content">Nội dung gợi ý</string>
 

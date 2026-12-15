@@ -188,6 +188,7 @@
     <string name="thinking_effort_desc">Controla quão profundamente o modelo raciocina antes de responder</string>
     <string name="thinking_use_budget">Usar orçamento de raciocínio</string>
     <string name="thinking_budget_input_label">Orçamento (tokens)</string>
+    <string name="thinking_control_on">Ativado</string>
     <string name="thinking_control_off">Desativado</string>
     <string name="thinking_control_auto">Automático</string>
     <string name="thinking_control_quick">Rápido</string>
@@ -336,10 +337,8 @@
     <string name="sandbox_verifying_rootfs">Verificando o download…</string>
     <string name="sandbox_validating_rootfs">Validando o sistema Linux…</string>
     <string name="sandbox_preparing_rootfs">Preparando…</string>
-    <string name="sandbox_mirror">Origem do software</string>
     <string name="sandbox_mirror_desc">Baixar o sistema Linux e os pacotes desta origem</string>
     <string name="sandbox_mirror_official">Oficial</string>
-    <string name="sandbox_mirror_tuna">Espelho da China (TUNA)</string>
     <string name="sandbox_mirror_applied">Origens de pacotes atualizadas</string>
     <string name="sandbox_mirror_failed">Não foi possível atualizar as origens de pacotes</string>
     <string name="sandbox_install_failed">Falha na instalação</string>
@@ -389,6 +388,7 @@
     <string name="generating_response">Gerando resposta…</string>
     <string name="transcription_label">Transcrição de imagem</string>
     <string name="transcription_label_numbered">Transcrição de imagem %1$d</string>
+    <string name="gguf_vision">Visão +%1$s</string>
     <string name="provider_vision_badge">Visão</string>
     <string name="prompt_content">Prompt</string>
 

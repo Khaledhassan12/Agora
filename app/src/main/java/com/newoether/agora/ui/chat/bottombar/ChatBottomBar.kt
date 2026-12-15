@@ -275,18 +275,24 @@ internal fun ChatBottomBar(
             }
         }
     }
-    val showThinkingSheetState = rememberSaveable { mutableStateOf(false) }
+    val showThinkingSheetState = rememberSaveable(thinkingCapability.supportsEffort) { mutableStateOf(false) }
     var showThinkingSheet by showThinkingSheetState
     val showOpenAiServiceTierSheetState = rememberSaveable { mutableStateOf(false) }
     var showOpenAiServiceTierSheet by showOpenAiServiceTierSheetState
     LaunchedEffect(openAiServiceTierAvailable) {
         if (!openAiServiceTierAvailable) showOpenAiServiceTierSheet = false
     }
-    val voice = rememberComposerVoice(composerOwnerId, enabled = composerSnapshot.loaded && !submission.isFrozen) {
-        textFieldState.insertTranscript(it)
-    }
-    val latestSnapshot by rememberUpdatedState(composerSnapshot)
     val voiceCanSend = composerSnapshot.loaded && isModelValid && !isSwitching && !isStopping && !submission.isFrozen
+    val voice = rememberComposerVoice(
+        composerOwnerId, composerSnapshot.loaded && !isSwitching && !submission.isFrozen,
+        textFieldState, composerSnapshot.attachments, voiceCanSend,
+    ) {
+        submissionController.submit(
+            ownerId = composerOwnerId,
+            text = textFieldState.text.toString(),
+            attachmentIds = composerSnapshot.attachments.map { it.localId },
+        )
+    }
     ChatComposerLayout(
         textFieldState = textFieldState,
         focusRequester = focusRequester,
@@ -468,12 +474,8 @@ internal fun ChatBottomBar(
                             showLowContextMode = showLowContextMode,
                             lowContextModeEnabled = lowContextModeEnabled,
                             onLowContextModeToggle = onLowContextModeToggle,
-                            thinkingEnabled = displayedThinkingEnabled,
-                            thinkingLevel = displayedThinkingLevel,
-                            thinkingBudgetEnabled = displayedThinkingBudgetEnabled,
-                            thinkingBudgetTokens = displayedThinkingBudgetTokens,
+                            thinking = displayedThinking,
                             onThinkingToggle = onThinkingToggle,
-                            thinkingCanDisable = thinkingCapability.canDisableThinking,
                             selectedProvider = selectedProvider,
                             isModelValid = isModelValid,
                             codeExecutionEnabled = codeExecutionEnabled,
@@ -527,15 +529,7 @@ internal fun ChatBottomBar(
                     ComposerVoiceSendAction(
                         isActionable = active.phase == ComposerVoicePhase.RECORDING && voiceCanSend,
                         isBusy = active.sendPending,
-                        onClick = {
-                            active.finishAndSend {
-                                submissionController.submit(
-                                    ownerId = composerOwnerId,
-                                    text = textFieldState.text.toString(),
-                                    attachmentIds = latestSnapshot.attachments.map { it.localId },
-                                )
-                            }
-                        },
+                        onClick = active.finishAndSend,
                     )
                 },
                 voiceChatEntry = voiceChatEntry,
@@ -544,7 +538,7 @@ internal fun ChatBottomBar(
     }
 
     ChatBottomBarOverlayHost(
-        showThinkingSheet = showThinkingSheet,
+        showThinkingSheet = showThinkingSheet && thinkingCapability.supportsEffort,
         onDismissThinkingSheet = { showThinkingSheet = false },
         thinkingEnabled = displayedThinkingEnabled,
         thinkingLevel = displayedThinkingLevel,

@@ -188,6 +188,7 @@
     <string name="thinking_effort_desc">Steuert, wie gründlich das Modell vor der Antwort nachdenkt</string>
     <string name="thinking_use_budget">Nachdenkbudget verwenden</string>
     <string name="thinking_budget_input_label">Budget (tokens)</string>
+    <string name="thinking_control_on">Ein</string>
     <string name="thinking_control_off">Aus</string>
     <string name="thinking_control_auto">Automatisch</string>
     <string name="thinking_control_quick">Schnell</string>
@@ -336,10 +337,8 @@
     <string name="sandbox_verifying_rootfs">Download wird überprüft…</string>
     <string name="sandbox_validating_rootfs">Linux-System wird überprüft…</string>
     <string name="sandbox_preparing_rootfs">Wird vorbereitet…</string>
-    <string name="sandbox_mirror">Paketquelle</string>
     <string name="sandbox_mirror_desc">Linux-System und Pakete aus dieser Quelle herunterladen</string>
     <string name="sandbox_mirror_official">Offiziell</string>
-    <string name="sandbox_mirror_tuna">China-Spiegel (TUNA)</string>
     <string name="sandbox_mirror_applied">Paketquellen aktualisiert</string>
     <string name="sandbox_mirror_failed">Paketquellen konnten nicht aktualisiert werden</string>
     <string name="sandbox_install_failed">Installation fehlgeschlagen</string>
@@ -389,6 +388,7 @@
     <string name="generating_response">Antwort wird generiert…</string>
     <string name="transcription_label">Bildtranskription</string>
     <string name="transcription_label_numbered">Bildtranskription %1$d</string>
+    <string name="gguf_vision">Bilderkennung +%1$s</string>
     <string name="provider_vision_badge">Vision</string>
     <string name="prompt_content">Prompt</string>
 

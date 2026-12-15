@@ -188,6 +188,7 @@
     <string name="thinking_effort_desc">모델이 답변 전에 얼마나 철저히 추론할지 제어합니다</string>
     <string name="thinking_use_budget">사고 예산 사용</string>
     <string name="thinking_budget_input_label">예산(토큰)</string>
+    <string name="thinking_control_on">켜짐</string>
     <string name="thinking_control_off">꺼짐</string>
     <string name="thinking_control_auto">자동</string>
     <string name="thinking_control_quick">빠름</string>
@@ -336,10 +337,8 @@
     <string name="sandbox_verifying_rootfs">다운로드 확인 중…</string>
     <string name="sandbox_validating_rootfs">Linux 시스템 검증 중…</string>
     <string name="sandbox_preparing_rootfs">준비 중…</string>
-    <string name="sandbox_mirror">소프트웨어 소스</string>
     <string name="sandbox_mirror_desc">이 소스에서 Linux 시스템과 패키지를 다운로드합니다</string>
     <string name="sandbox_mirror_official">공식</string>
-    <string name="sandbox_mirror_tuna">중국 미러(TUNA)</string>
     <string name="sandbox_mirror_applied">패키지 소스가 업데이트됨</string>
     <string name="sandbox_mirror_failed">패키지 소스를 업데이트할 수 없습니다</string>
     <string name="sandbox_install_failed">설치 실패</string>
@@ -389,6 +388,7 @@
     <string name="generating_response">응답 생성 중…</string>
     <string name="transcription_label">이미지 전사</string>
     <string name="transcription_label_numbered">이미지 전사 %1$d</string>
+    <string name="gguf_vision">이미지 인식 +%1$s</string>
     <string name="provider_vision_badge">비전</string>
     <string name="prompt_content">프롬프트</string>
 

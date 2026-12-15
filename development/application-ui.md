@@ -538,12 +538,12 @@ is interrupting: consuming an outcome dismisses and replaces the Snackbar still 
 waiting for it, so the newest outcome is always the visible one.
 
 The Sandbox manager and its transient queue share the process lifetime owned by `AppContainer`'s
-flavor factory. Foreground ViewModels, generation tools, and headless Task/Loop execution borrow the
-same F-Droid manager and must not cancel or close it when a consumer lifecycle ends. Package
+PRoot factory. Foreground ViewModels, generation tools, and headless Task/Loop execution borrow the
+same manager in each build and must not cancel or close it when a consumer lifecycle ends. Package
 install, remove, and upgrade work therefore remains available to later consumers in the same process.
 Only an explicit Sandbox reset may cancel the manager scope, and reset must replace that scope before
 continuing. The queue is not persisted or restored after process death, mirrored through a durable
-flag, or represented as retained UI state. The Play flavor exposes an empty outcome stream.
+flag, or represented as retained UI state.
 
 ## 21. Tasks Once date-picker mode transition
 
@@ -1625,7 +1625,11 @@ Settings entry/anchor motion uses DefaultSpatial (700, 0.9); exit uses FastEffec
 translating the full measured surface rather than clipping its height. Reduced Motion snaps travel.
 The body uses 16px insets and a 24px trailing spacer; panel text and rows follow the native
 ThinkingControlPanel/OpenAiServiceTierControlPanel, including 32px header-to-slider spacing.
-The chat Thinking editor always retains its Advanced entry and Budget switch. Unsupported model
+When the model has no effort choices, the entire Thinking menu row toggles in place without
+opening a sheet. Respect mandatory thinking and pending writes. Toggle-only models show On or
+Off. Preserve saved effort and budget choices. Models with effort choices keep the editor
+available even when thinking is off, with the switch as a separate action.
+The chat Thinking editor retains its Advanced entry and Budget switch. Unsupported model
 budgets remain visible but disabled, without changing saved choices or request capability policy.
 Both clients use the same nearest budget preset for the slider value label, keep the effective
 budget in the summary, commit only changed slider values on release, and keep the Thinking editor
@@ -2074,7 +2078,14 @@ and seek controller. Previous and next skip everything except real user messages
 Disable the top or bottom action when less than 24 dp remains to that edge, accounting for content padding and the final sentinel.
 
 More → Message Navigation remains available with the buttons off. Its full-screen list renders
-one line per message and observes visible payloads. Omit standalone stop and error labels,
+the selected path in order using stable message IDs. Remote uses only its admitted nodes.
+Determine interrupted reply membership before showing the list. Each row reserves a single
+font-scaled line. Pin the bubble to the role's outside edge. Observe previews lazily and leave
+the row blank until the hydrated preview is measured. Fade the bubble and text in together
+over 180 ms, without showing a placeholder or provisional topology text. Short previews
+wrap their content with a 48 dp minimum. Long ones ellipsize at 86% of usable width or 330 dp,
+whichever is smaller. Never animate width, move the scroll anchor, or disable a pending row
+during hydration. Omit standalone stop and error labels,
 including legacy errors. Keep partial answer text when it arrives. Never use a provider ID as
 a placeholder. Choosing an entry closes the list and seeks
 by message ID, including the offset of an assistant reply inside a turn after hydration. Use a
@@ -2084,6 +2095,19 @@ docked Settings title bar, a circular back button and a filled current bubble. T
 remains tappable. Only the rounded message bubble draws the press ripple, including when the
 tap lands in the row margin. Reduced Motion skips spatial transitions.
 New touches interrupt a seek. No second scroll owner or blocking overlay is involved.
+
+## 41. Composer voice input
+
+Main chat and Remote share the process-owned microphone controller. Explicit dictation starts
+a microphone foreground service while the app is visible. Recording and transcription survive
+backgrounding, page disposal and Activity recreation within the same process. The notification
+can stop recording into a draft or cancel the current session. Stale actions cannot affect a
+later recording. Keep settings tests page-bound and Voice Chat on its own call lifecycle.
+
+Deliver each transcript once to its original loaded composer. If the owner is away, retain the
+result in memory until it returns. Only an explicit Send with unchanged draft text, unchanged
+attachment selection and an eligible target may submit automatically. Otherwise insert into the
+draft. Cancellation discards in-flight results. Never restart microphone capture on process startup.
 
 ## 15. Verification
 
