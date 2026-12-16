@@ -131,13 +131,14 @@ IME/navigation insets, composer-expansion spacer ownership, and scroll ownership
 Expanded composer mode receives no lift and retains its exact background-color cover with 20 dp
 compact-at-screen-top gradient geometry.
 
-The top gradient blur and bottom alpha mask share one viewport graphics layer. The layer records
-the existing `DstIn` mask before applying the remembered horizontal/vertical RenderEffect chain;
-ChatApp must not stack a second offscreen mask layer inside a blur layer. The blur retains its
-full-resolution 9-tap passes, 5 dp maximum scale, 150 dp top falloff, and sub-0.5-pixel bypass.
-Blur Effects off and Android below API 33 retain the same mask without constructing RuntimeShader.
-The mask caches its brush and stops until drawing size or fade geometry changes. Content redraws
-must not reconstruct them, and composer geometry changes must not recompile the blur shaders.
+Main and Remote chat use a progressive Dual Kawase filter on the top 150 dp of the message
+foreground. Honor the requested 8 dp maximum without the separate edge filter's 5 dp cap.
+Record the list once, crop the top with sampling margin and use actual half- and quarter-size
+buffers. Blend premultiplied RGBA back into the sharp foreground, retaining full detail below
+the band. The top blend and final bottom DstIn mask share one isolated viewport destination.
+Never blur the background or read pixels back to the CPU. Blur Effects off and Android below
+API 33 retain the mask without creating runtime shaders. Cache the brush by geometry and
+reuse shader programs across scrolling and composer changes.
 
 ## 6. MCP page-entry refresh
 
@@ -621,12 +622,18 @@ scaling, compression, frame extraction, PDF rendering, file text read, or additi
 Provider file reads, Base64, JSON serialization, and upload remain request encoding after accepted
 input and are not attachment import work.
 
-When Local Sandbox is enabled and available at admission, every new attachment (including camera,
-picker, clipboard and browser image/PDF/video/text files) is a sandbox file. Import preserves the
-original bytes at `/home/agora/attachments/<id>/<name>`. Storage ownership does not bypass the ordinary
-attachment MIME classification, PDF page selection, bounded text resolution, or
-Composer/message/full-screen/WebUI preview. A Sandbox video is the one exception to derived display
-work: it stays the original file with no frame extraction, reaches `READY` without slice configuration,
+At admission, resolve the attachment type and its independent default in Generation → Attachments.
+New installations embed images and prefer links for videos, PDFs and other files. Existing installations
+inherit the former global choice, including its implicit link default. The Local Sandbox must be enabled,
+installed and available to select a link. Disabling it makes new supported content inline and preserves
+preferences. An unavailable requested link or incompatible draft blocks submission until resolved.
+Every composer tile can retain its own choice. Apply changes just that draft item, preserving its id,
+order and immutable staged source. Never reproject historical or queued inputs from current preferences.
+Link import preserves the original bytes at `/home/agora/attachments/<id>/<name>`. A linked PDF
+uses its first page as a cover and exposes the entire document to tools. Inline PDFs above 24 pages use
+lazy Android page thumbnails and rasterize only selected pages for dispatch. Video automatic frame
+counts stop at 16, without changing the manual selection range.
+A linked video skips model frame extraction: it stays the original file with no frame extraction, reaches `READY` without slice configuration,
 never opens the slice dialog, and writes no frame artifact, because Provider requests carry only its
 sandbox path. Its tile, the message tile and the Markdown video card each show one display-only
 poster frame decoded by `MediaMetadataRetriever` into an in-memory cache of 16 entries at most
@@ -1522,6 +1529,13 @@ enabled and phase/pending changes do not close it. Inner picker items and upload
 admission; selection/connection changes still invalidate the menu. The browser file inputs keep multi-selection
 and their existing MIME/type admission. Attachment status,
 retry/removal, PDF page selection and video slicing use the same Composer owners as Compose.
+On editable WebUI draft thumbnails, long press, context menu or Shift+F10 opens Send As.
+Tap previews or retries. A thumbnail without a preview can open Send As directly.
+Scrolling, cancellation and a completed hold must not trigger a second action.
+WebUI Send As mirrors Android PillTabSwitcher (44 px high, 6 px gap, 8 px inner corners,
+1.13 selected weight). Use the native one-sentence explanation for each type and mode.
+The phone supplies the selected model's prepared and fallback token estimates. Changing page
+or frame count must update the estimate without reprocessing or uploading the attachment.
 Browser attachment columns match AttachmentPreviewRow: 64px thumbnails, 8px corners and gaps,
 5px column top and 8px row bottom/side insets. The remove badge is 18px black at 80% with a 10px
 white glyph, offset 5px above and beyond the thumbnail's logical end. File/PDF and unavailable

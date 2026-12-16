@@ -75,6 +75,20 @@ layout, states, density, or interaction design has been approved.
   relay-owned caching, negotiate relay policy, add block-level breakpoints, or retry with altered
   cache parameters. Provider settings must reach every applicable request caller.
 
+## Generation attachments
+
+- Above Image Quality, use one immediate-save dropdown row each for photos, videos, PDF and other files.
+  Hide link choices while the sandbox is unavailable. Show the effective inline defaults when disabled.
+  Rows span the group width with a minimum height of 64 dp.
+- Long-press the Android composer thumbnail for per-attachment changes. Tap to preview or retry.
+  Keep its column 64 dp wide without a persistent mode indicator.
+  The draft sheet uses the horizontal PillTabSwitcher for available choices. Fade the explanation
+  and picker together with one 400 ms height transition like Thinking Advanced. Cancel, Remove
+  and successful Apply slide down before disposal. Remove waits for the sheet to hide before
+  detaching its thumbnail. Respect reduced motion. Put one sentence
+  explaining the current choice just above the actions, with no settings footer. Apply commits the
+  selection. Dismissal leaves the draft and defaults unchanged.
+
 ## Generation image quality
 - Generation places its immediate-save Image Quality group last, after generation parameters.
   Its whole-row Quality Mode SettingsItem has a leading image icon, title,

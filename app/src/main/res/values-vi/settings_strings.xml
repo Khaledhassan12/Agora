@@ -580,4 +580,24 @@
     <string name="install_guide_run_command">Sao chép và chạy lệnh</string>
     <string name="conch_guide_finish">Thêm thiết bị bằng địa chỉ dịch vụ và khóa API do trình cài đặt hiển thị.</string>
     <string name="filo_guide_finish">Khi được hỏi, chọn tài khoản Windows và các nguồn. Sau đó thêm thiết bị bằng URL dịch vụ và mã truy cập do trình cài đặt hiển thị.</string>
+    <string name="delivery_title">Gửi dưới dạng</string>
+    <string name="delivery_link">Liên kết hộp cát</string>
+    <string name="delivery_image">Nhúng ảnh</string>
+    <string name="delivery_frames">Nhúng khung hình</string>
+    <string name="delivery_pages">Nhúng trang</string>
+    <string name="delivery_text">Nhúng văn bản</string>
+    <string name="delivery_files">Tệp khác</string>
+    <string name="delivery_pending">Kiểm tra</string>
+    <string name="delivery_apply">Áp dụng</string>
+    <string name="delivery_frame_count">%1$d khung hình</string>
+    <string name="delivery_blocked">Liên kết không khả dụng. Khôi phục quyền truy cập, đổi cách gửi hoặc gỡ tệp.</string>
+    <string name="delivery_link_pdf">Công cụ có thể đọc toàn bộ PDF, kể cả các trang chưa chọn.</string>
+    <string name="delivery_link_video">Công cụ có thể truy cập toàn bộ video, bao gồm cả âm thanh.</string>
+    <string name="delivery_link_original">Mô hình nhận đường dẫn tệp và có thể mở bản gốc trong hộp cát.</string>
+    <string name="delivery_embed_text">Mô hình nhận trực tiếp văn bản đã trích xuất.</string>
+    <string name="delivery_embed_image">Mô hình xem ảnh trực tiếp (khoảng %1$d token).</string>
+    <string name="delivery_embed_pdf">Mô hình chỉ xem các trang đã chọn dưới dạng ảnh (khoảng %1$d token).</string>
+    <string name="delivery_embed_video">Mô hình xem các khung hình không có âm thanh (khoảng %1$d token).</string>
+    <string name="delivery_vision">Thêm bộ chiếu hình ảnh hoặc đổi mô hình.</string>
+    <string name="delivery_failed">Không thể thay đổi. Thử lại hoặc thêm lại bản gốc.</string>
 </resources>

@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.newoether.agora.R
 import com.newoether.agora.model.AttachmentImportState
@@ -203,6 +204,7 @@ internal fun ChatBottomBar(
     val submission by submissionState.collectAsState()
     val composer = composerState
     val context = LocalContext.current
+    val resources = LocalResources.current
     val haptics = LocalAgoraHaptics.current
     val activityLaunchScope = rememberCoroutineScope()
     suspend fun withOwner(ownerId: String, action: suspend () -> Unit): Boolean {
@@ -265,7 +267,7 @@ internal fun ChatBottomBar(
                                 if (!admitted) {
                                     // The clipboard still owns the original. Refuse admission visibly;
                                     // inserting it into the field would silently restore inline sending.
-                                    composer.rejectedMessage = context.getString(com.newoether.agora.R.string.attachment_copy_failed_image)
+                                    composer.rejectedMessage = resources.getString(com.newoether.agora.R.string.attachment_copy_failed_image)
                                 }
                             }
                         }
@@ -282,7 +284,11 @@ internal fun ChatBottomBar(
     LaunchedEffect(openAiServiceTierAvailable) {
         if (!openAiServiceTierAvailable) showOpenAiServiceTierSheet = false
     }
-    val voiceCanSend = composerSnapshot.loaded && isModelValid && !isSwitching && !isStopping && !submission.isFrozen
+    val delivery = if (composerSnapshot.attachments.isEmpty()) null else rememberDeliveryOwner(composerOwnerId, composerController)
+    val deliveryReady = delivery == null || delivery.policy?.let { policy ->
+        composerSnapshot.attachments.none(policy::conflict)
+    } == true
+    val voiceCanSend = deliveryReady && composerSnapshot.loaded && isModelValid && !isSwitching && !isStopping && !submission.isFrozen
     val voice = rememberComposerVoice(
         composerOwnerId, composerSnapshot.loaded && !isSwitching && !submission.isFrozen,
         textFieldState, composerSnapshot.attachments, voiceCanSend,
@@ -315,6 +321,7 @@ internal fun ChatBottomBar(
         if (composerSnapshot.attachments.isNotEmpty()) {
             AttachmentPreviewRow(
                 attachments = composerSnapshot.attachments,
+                delivery = delivery,
                 editable = !submission.isFrozen,
                 onRemove = { id -> activityLaunchScope.launch { withOwner(composerOwnerId) { composerController.remove(composerOwnerId, id) } } },
                 onRetry = { id -> activityLaunchScope.launch { withOwner(composerOwnerId) { composerController.retry(composerOwnerId, id) } } },
@@ -520,7 +527,7 @@ internal fun ChatBottomBar(
                 isLoading = isLoading,
                 isSwitching = isSwitching,
                 isStopping = isStopping,
-                isModelValid = isModelValid,
+                isModelValid = isModelValid && deliveryReady,
                 hasQueuedSends = queuedSends.isNotEmpty(),
                 onSendQueued = onSendQueuedNow,
                 onStopGeneration = onStopGeneration,
