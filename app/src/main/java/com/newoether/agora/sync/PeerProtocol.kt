@@ -11,11 +11,12 @@ internal class PeerProtocol(
     private val profile: PhoneProfile,
     private val input: InputStream,
     private val output: OutputStream,
-    staging: java.io.File? = null,
+    private val staging: java.io.File? = null,
     private val progress: (String, String) -> Unit = { _, _ -> },
     cached: suspend (String) -> SyncChat? = { null },
     private val canReceiveFull: suspend (String) -> Boolean = { false },
     private val inventory: PeerInventory = PeerInventory(),
+    private val offer: (suspend (String, Set<String>) -> SyncOffer?)? = null,
     private val generationActive: suspend (String) -> Boolean = { false },
 ) {
     private val media = PeerMedia(profile, input, output, staging, progress, cached)
@@ -29,7 +30,7 @@ internal class PeerProtocol(
     private fun want(a: ByteArray, b: ByteArray) = listOf(6, listOf(a, b).sortedBy { it.hex() })
 
     fun authenticateSession() {
-        val hello = listOf(1, 4, 0, profile.owner, local, nonce(), roster)
+        val hello = listOf(1, 5, 0, profile.owner, local, nonce(), roster)
         output.packet(hello)
         val reply = try {
             fields(input.packet(), 7)
@@ -37,8 +38,8 @@ internal class PeerProtocol(
             // Legacy authenticated listeners close immediately on an unsupported hello.
             throw PeerUpgradeRequired()
         }
-        if (reply[1] != 4L) throw PeerUpgradeRequired()
-        expect(reply, listOf(1, 4, 1, profile.owner, remote, bytes(reply[5]), roster))
+        if (reply[1] != 5L) throw PeerUpgradeRequired()
+        expect(reply, listOf(1, 5, 1, profile.owner, remote, bytes(reply[5]), roster))
         val session = hash(domain("session", hello, reply))
         output.packet(listOf(2, profile.keys.sign(domain("proof", session, 0))))
         val proof = fields(input.packet(), 2)
@@ -54,21 +55,25 @@ internal class PeerProtocol(
     ): Boolean {
         var complete = roots.size <= PeerInventory.PAGE_SIZE
         for (key in inventory.page(roots)) {
-            val chat = read(key)
+            val checkpoint = RunCheckpoint(staging, key, sent = true)
+            val known = checkpoint.load()
+            val sparse = offer?.invoke(key, known.keys)
+            val chat = if (offer == null) read(key) else sparse?.chat
             if (chat == null || !allowed(chat.root)) {
                 progress(key, unavailable(key))
                 complete = false
                 continue
             }
             val root = chat.root.binary()
+            require(chat.root == key)
+            val payload: ByteArray
             val journal = try {
-                RunJournal.capture(chat)
+                RunJournal.capture(chat, known = known, offer = sparse).also { payload = it.manifest() }
             } catch (_: IllegalArgumentException) {
                 progress(key, "Sync blocked")
                 complete = false
                 continue
             }
-            val payload = journal.manifest()
             // The peer can still have its original edit ID after we lose a file.
             // A receipt predating the loss must not skip its repair offer.
             if (chat.blobs.any { it.path.isEmpty() }) inventory.receipts.remove(key)
@@ -87,7 +92,10 @@ internal class PeerProtocol(
                 output.packet(listOf(7, scopeRecord))
                 output.packet(listOf(7, edit))
                 media.sendTree(id, payload) { allowed(key) }
-                response = media.serveChanges(chat, journal, id) { allowed(key) }
+                response = media.serveChanges(chat, journal, id, {
+                    require(allowed(key))
+                    RunJournal.capture(requireNotNull(read(key)))
+                }) { allowed(key) }
             }
             if (response.first() == 9L) {
                 val code = response[1] as Long
@@ -104,6 +112,7 @@ internal class PeerProtocol(
             }
             expect(fields(response, 2)[0], 7)
             expect(profile.read(fields(response[1], 2)), listOf(5, local, id, 1))
+            journal.confirm(checkpoint, id)
             progress(key, "Synced")
         }
         output.packet(end)

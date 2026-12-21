@@ -15,7 +15,8 @@ internal fun pruneIncoming(directory: File, keep: Set<String> = emptySet()) {
     if (!directory.isDirectory || java.nio.file.Files.isSymbolicLink(directory.toPath())) return
     if (keep.isEmpty()) File(directory, ChangeInbox.NAME).delete()
     directory.listFiles()?.forEach { partial ->
-        if (partialName.matches(partial.name) && partial.name !in keep &&
+        val ack = keep.isEmpty() && partial.name.matches(Regex("[a-f0-9]{64}[.](sent|received)[.]ack"))
+        if ((ack || partialName.matches(partial.name) && partial.name !in keep) &&
             java.nio.file.Files.isRegularFile(partial.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
         ) partial.delete()
     }
@@ -71,7 +72,12 @@ internal class PeerMedia(
         return body
     }
 
-    suspend fun serveChanges(chat: SyncChat, journal: RunJournal, edit: ByteArray, allowed: suspend () -> Boolean): Fields {
+    suspend fun serveChanges(
+        chat: SyncChat, journal: RunJournal, edit: ByteArray, reload: suspend () -> RunJournal,
+        allowed: suspend () -> Boolean,
+    ): Fields {
+        var repair: RunJournal? = null
+        val skipped = journal.missing().associateBy { it.hash }.toMutableMap()
         val files = chat.blobs.filter { it.path.isNotEmpty() }.associateBy { it.hash }.toMutableMap()
         while (true) {
             val request = input.packet()
@@ -81,7 +87,14 @@ internal class PeerMedia(
                 require(changes.size in 1..PeerInventory.PAGE_SIZE)
                 for (value in changes) {
                     val key = bytes(value)
-                    val data = requireNotNull(journal.records.remove(key.hex()))
+                    val digest = key.hex()
+                    val data = if (journal.contains(digest)) journal.take(digest) else {
+                        // The peer may have lost a previously acknowledged Run. Authorize only
+                        // this manifest's original hash, once, after a fresh local read.
+                        val need = requireNotNull(skipped.remove(digest))
+                        val full = repair ?: reload().also { repair = it }
+                        full.take(digest).also { require(it.size.toLong() == need.length && hash(it).hex() == digest) }
+                    }
                     sendTree(key, data, allowed)
                 }
                 continue
@@ -135,10 +148,12 @@ internal class PeerMedia(
 
     suspend fun receiveChanges(root: ByteArray, edit: ByteArray, manifest: ByteArray, apply: suspend (SyncChat) -> Unit): Boolean {
         val local = cached(root.hex())
-        val journal = RunJournal.open(manifest, root, local)
+        val checkpoint = RunCheckpoint(staging, root.hex(), sent = false)
+        val journal = RunJournal.open(manifest, root, local, checkpoint, edit)
+        if (journal.confirmedLocal) return true
         val transfer = if (journal.missing().size > 1) ChangeInbox(requireNotNull(staging), root, journal) else null
         transfer.use { inbox ->
-            for (page in journal.missing().chunked(PeerInventory.PAGE_SIZE)) {
+            for (page in journal.pages()) {
                 output.packet(listOf(14, edit, page.map { it.hash.binary() }))
                 for (need in page) {
                     val key = need.hash.binary()
@@ -164,7 +179,9 @@ internal class PeerMedia(
                 received.blobs.forEach { File(it.path).delete() }
             }
         }
-        return history.blobs.all { it.hash in journal.available }
+        if (history.blobs.any { it.hash !in journal.available }) return false
+        journal.confirm(checkpoint, edit)
+        return true
     }
 
     private suspend fun fetchFiles(chat: SyncChat, edit: ByteArray): SyncChat {
