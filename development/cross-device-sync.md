@@ -5,6 +5,57 @@ under AgoraDesktop development in crdt-sync.md, e2e-transport.md and
 sync-implementation-plan.md. The repository-local contract here owns Android
 integration. External agent sessions remain separate.
 
+## Library integration
+
+The shared L1 design and logical cases live in the sibling checkout under
+`AgoraDesktop/development/sync-libraries.md` and
+`AgoraDesktop/development/sync-library-cases.json`. Consult those files
+at the matching review revision in paired checkouts. They own grants,
+state joins, field boundaries, deletion, receipts and rollout. The companion
+`AgoraDesktop/development/sync-library-implementation.md` describes the
+implemented wire format, test coverage and remaining gaps. This section
+defines Android integration. v5 remains conversation-only. A phone that
+has enabled a library for this pairing requests a signed v6 session. It
+never silently falls back to v5. Native Device Sync settings own the four
+separate opt-ins. Local timestamps and file sizes are hints. Dots and
+durable receipt revisions alone determine causality and delivery.
+
+The fixture at app/src/test/resources/sync-library-cases.json is shared
+with Desktop. Both peers inject the same sorted names and descriptions,
+without loading file bodies into the catalog. Local access settings, Shell
+capabilities and provider-specific request projection stay in force.
+Cross-device provider cache hits are optional.
+
+### Re-pairing a retained conversation
+
+For full history, forgetting the device retires the root and preserves
+a detached local graph association while the native conversation survives.
+A new explicit share derives a fresh root from the new pair and former root
+using SHA-256 over UTF-8 `agora/1/relink/{pair}/{formerRoot}` in lowercase hex.
+The receiver rebinds an exact detached match transactionally. Both sides
+sharing at once compute the same new root. Old session traffic is rejected.
+Private additions require local sharing before outbound publication.
+There is no title or content heuristic, no retroactive merge of already
+duplicated records and no recreation of mappings discarded by older builds.
+
+| Android owner | Required integration before enabling L1 |
+| --- | --- |
+| core:model | Implement the pure object join and deterministic conflict projection. Consume identical logical fixtures with Desktop. No Android storage or service dependencies |
+| SettingsSystemPromptStore and SystemPromptEntry | Read the durable preferences under the owner. Convert legacy wrappers once through PredefinedVariables. Persist imported structured items with local IDs. Use a dedicated atomic transform preserving the active choice. The current update path can select a newly added or replacement prompt. Never call it unchanged for remote apply |
+| SkillManager | Bind portable identities to private skill_db files and descriptions. Route creation, rename, patch and deletion through the manager. Preserve the [Skills contract](skills.md), including the absence of Active Skill |
+| MemoryManager | Keep memory_db and its descriptions separate from active_memory.md. Read errors and malformed metadata must surface as repair states. Preserve catalog and active revision isolation |
+| PeerSyncService and private sync storage | Schedule bounded library pages on the paired session. Persist mappings, journal, vectors and receipts independently of RoomSyncStore's conversation graph. Keep Skill bodies outside Room |
+| Generation and context projection | Capture one coherent authorized prefix per Run under [ordinary prompt ownership](message-generation.md#92-ordinary-generation-system-prompt-ownership). Invalidate affected future previews on publication. Keep existing requests, trace and Plan snapshots unchanged |
+| Native Settings and host WebUI | Use host commands with expected base revisions. Only native device settings can authorize a grant. Keep the existing access and modification preferences local |
+| Archive owners | Preserve [archive categories](import-export.md). Fence imports against live library publication. Never restore grant metadata from an archive |
+
+Before integration, test process death across DataStore and file publication,
+old stock migration, missing/invalid preference JSON, malformed descriptions,
+read-only Skill access, denied memory access, exact UTF-8 round trips and
+concurrent edits originating from tools. Corrupt input must not be projected
+as an empty library. Verify graph-only v5 and mixed-version refusal before
+enabling the proposed profile. Use synthetic files and test-private stores.
+
 ## Offline graph projection
 
 The pure core:model HistoryReplica consumes verified facts for a single root
