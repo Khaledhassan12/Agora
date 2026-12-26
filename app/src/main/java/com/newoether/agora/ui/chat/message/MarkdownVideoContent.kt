@@ -2,6 +2,7 @@ package com.newoether.agora.ui.chat.message
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -80,7 +81,9 @@ internal fun markdownVideoSource(link: String): MarkdownVideoSource? {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun MarkdownVideoCard(link: String, modifier: Modifier = Modifier, owner: String? = null) {
+internal fun MarkdownVideoCard(
+    link: String, modifier: Modifier = Modifier, owner: String? = null, attachment: RemoteMediaFile? = null,
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val notify = LocalSnackbarMessage.current
@@ -88,14 +91,20 @@ internal fun MarkdownVideoCard(link: String, modifier: Modifier = Modifier, owne
     val media = LocalShellMarkdownMedia.current
     val haptics = LocalAgoraHaptics.current
     val motionPolicy = LocalAgoraMotionPolicy.current
-    val source = remember(link) { markdownVideoSource(link) }
+    val source = remember(link, attachment) { if (attachment == null) markdownVideoSource(link) else null }
+    if (attachment == null && source == null && LocalRemoteFileLoader.current != null) {
+        Text(link.substringAfterLast('/').substringAfterLast('\\') + " · " +
+            resources.getString(R.string.markdown_link_file_unavailable),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
     val answers = if (owner == null) null else media?.peerAnswers
     val scope = rememberCoroutineScope()
     var received by remember(link, owner) { mutableStateOf<File?>(null) }
     var fetching by remember(link, owner) { mutableStateOf(false) }
     val managedDownload = (source is MarkdownVideoSource.Conch || source is MarkdownVideoSource.Remote) && media != null
     val download = if (managedDownload) media.videos.peek(link) else null
-    val readyFile = received ?: (download as? MarkdownVideoDownload.Ready)?.file
+    val readyFile = attachment?.cached ?: received ?: (download as? MarkdownVideoDownload.Ready)?.file
     var playingUri by remember(link) { mutableStateOf<String?>(null) }
     var actionsVisible by remember(link) { mutableStateOf(false) }
     var cardActionsUri by remember(link) { mutableStateOf<String?>(null) }
@@ -106,7 +115,7 @@ internal fun MarkdownVideoCard(link: String, modifier: Modifier = Modifier, owne
             is MarkdownVideoSource.Remote -> value.url.substringBefore('?').substringBefore('#').substringAfterLast('/')
             is MarkdownVideoSource.Local -> value.file.relativePath.substringAfterLast('/')
             is MarkdownVideoSource.Conch -> value.path.substringAfterLast('/').substringAfterLast('\\')
-            null -> link
+            null -> attachment?.name ?: link
         }.ifBlank { link }
     }
     val localPosterPath by produceState<String?>(initialValue = null, source, context) {
@@ -122,7 +131,11 @@ internal fun MarkdownVideoCard(link: String, modifier: Modifier = Modifier, owne
             media.videos.ensurePoster(link, readyFile)
         }
     }
-    val localPoster = if (source is MarkdownVideoSource.Local) rememberVideoPoster(localPosterPath) else null
+    val localPoster = when {
+        attachment != null -> rememberVideoPoster(readyFile?.absolutePath)
+        source is MarkdownVideoSource.Local -> rememberVideoPoster(localPosterPath)
+        else -> null
+    }
     val managedPoster = if (managedDownload) media.videos.peekPoster(link) else null
     val localBitmap = managedPoster ?: localPoster
     val peerPoster by produceState<android.graphics.Bitmap?>(null, owner, link, localBitmap) {
@@ -217,8 +230,21 @@ internal fun MarkdownVideoCard(link: String, modifier: Modifier = Modifier, owne
             }
         }
     }
-    val requiresDownload = managedDownload || source is MarkdownVideoSource.Conch
+    val requiresDownload = managedDownload || source is MarkdownVideoSource.Conch || attachment != null
     fun activate(actions: Boolean) {
+        if (attachment != null) {
+            if (fetching) return
+            fetching = true
+            scope.launch {
+                try {
+                    val uri = cachedVideoUri(context, attachment.fetch())
+                    if (actions) openActions(uri) else if (readyFile != null) openVideo(uri)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { unavailable() }
+                finally { fetching = false }
+            }
+            return
+        }
         fun local() {
             if (received != null) {
                 val uri = received?.let { cachedVideoUri(context, it) }
@@ -243,7 +269,9 @@ internal fun MarkdownVideoCard(link: String, modifier: Modifier = Modifier, owne
             } finally { fetching = false }
         }
     }
+    val transfer = attachment?.progress
     val badgeState = when {
+        transfer != null -> MediaOverlayBadgeState.Downloading(transfer.loaded, transfer.total)
         fetching -> MediaOverlayBadgeState.Downloading(0L, 0L)
         !requiresDownload || readyFile != null -> MediaOverlayBadgeState.Play
         download is MarkdownVideoDownload.Downloading ->
@@ -251,6 +279,9 @@ internal fun MarkdownVideoCard(link: String, modifier: Modifier = Modifier, owne
         else -> MediaOverlayBadgeState.Download
     }
     val posterFadeMillis = if (motionPolicy.reduceMotion) 0 else MEDIA_STATE_CROSSFADE_MILLIS
+    val labelColor by animateColorAsState(
+        if (poster != null) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurfaceVariant,
+        tween(posterFadeMillis), label = "videoCaption")
     Box(
         modifier = modifier
             .then(galleryEntry?.modifier ?: Modifier)
@@ -291,10 +322,10 @@ internal fun MarkdownVideoCard(link: String, modifier: Modifier = Modifier, owne
             state = badgeState,
         )
         Text(
-            text = label,
+            text = if (transfer != null) downloadLabel(transfer) else label,
             modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
             style = MaterialTheme.typography.labelSmall,
-            color = if (poster != null) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
