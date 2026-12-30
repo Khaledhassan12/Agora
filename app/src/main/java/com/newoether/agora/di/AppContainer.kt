@@ -32,8 +32,14 @@ import com.newoether.agora.service.AskUserNotifier
 import com.newoether.agora.service.ShellConfirmationNotifier
 import com.newoether.agora.service.TaskWorker
 import com.newoether.agora.viewmodel.ChatRuntime
+import com.newoether.agora.viewmodel.ChatLifecycleHooks
+import com.newoether.agora.viewmodel.ChatToolBindings
 import com.newoether.agora.viewmodel.ChatViewModel
 import com.newoether.agora.viewmodel.ChatViewModelFactory
+import com.newoether.agora.viewmodel.PhoneAutomation
+import com.newoether.agora.viewmodel.PhoneChatActivity
+import com.newoether.agora.viewmodel.PhoneChatDataFactory
+import com.newoether.agora.viewmodel.PhoneChatModelFactory
 import com.newoether.agora.viewmodel.ConversationStateRegistry
 import com.newoether.agora.viewmodel.ProviderRegistry
 import com.newoether.agora.viewmodel.ShellConfirmationController
@@ -444,7 +450,7 @@ class AppContainer(
     }
 
     val autoBackupManager: AutoBackupManager by lazy {
-        AutoBackupManager(appContext, settingsManager, memoryManager, skillManager)
+        AutoBackupManager(appContext, settingsManager, memoryManager, skillManager) { chatDao.hasBackupHistory() }
     }
 
     // Process-scoped chat runtime shared by every client (phone UI now, WebUI later).
@@ -455,37 +461,40 @@ class AppContainer(
             speechStore = settingsManager.speechRecognition,
             conversations = conversationRepository,
             settings = settingsRepository,
-            memoryManager = memoryManager,
-            skillManager = skillManager,
-            sandboxFactory = sandboxManagerFactory,
-            additionalToolProviders = run {
-                // Capture the same process owners now; build the list and Ask User wrapper lazily.
-                val phone = if (PHONE_USE_SUPPORTED) phoneUse.provider else null
-                val automation = automationToolProvider
-                val subagent = subagentToolProvider
-                val mcp = mcpToolProvider
-                val askUser = askUserController
-                return@run {
-                    listOfNotNull(
-                        phone,
-                        automation,
-                        subagent,
-                        mcp,
-                        com.newoether.agora.tool.AskUserToolProvider(askUser),
-                    )
-                }
-            },
-            phoneReady = { PHONE_USE_SUPPORTED && phoneUse.readiness(it) },
+            tools = ChatToolBindings(
+                memoryManager = memoryManager,
+                skillManager = skillManager,
+                sandboxFactory = sandboxManagerFactory,
+                additionalToolProviders = run {
+                    // Capture the same process owners now; build the list and Ask User wrapper lazily.
+                    val phone = if (PHONE_USE_SUPPORTED) phoneUse.provider else null
+                    val automation = automationToolProvider
+                    val subagent = subagentToolProvider
+                    val mcp = mcpToolProvider
+                    val askUser = askUserController
+                    return@run {
+                        listOfNotNull(
+                            phone,
+                            automation,
+                            subagent,
+                            mcp,
+                            com.newoether.agora.tool.AskUserToolProvider(askUser),
+                        )
+                    }
+                },
+                phoneReady = { PHONE_USE_SUPPORTED && phoneUse.readiness(it) },
+                onConfirmShellCommand = { server, summary, conversationId, detail, description ->
+                    shellConfirmationController.confirm(server, summary, conversationId, detail, description)
+                },
+            ),
             onConversationOpened = subagentManager::conversationOpened,
-            onConversationIdle = subagentManager::conversationIdle,
-            onConfirmShellCommand = { server, summary, conversationId, detail, description ->
-                shellConfirmationController.confirm(server, summary, conversationId, detail, description)
-            },
+            lifecycle = ChatLifecycleHooks(
+                onConversationIdle = subagentManager::conversationIdle,
+                stopConversationLoop = { loopManager.stopLoop(it) },
+            ),
             registry = conversationStateRegistry,
             providerRegistry = providerRegistry,
-            localProvider = localProvider,
             executionCoordinator = conversationExecutionCoordinator,
-            stopConversationLoop = { loopManager.stopLoop(it) },
             scope = appScope,
         ).also { runtime ->
             // Capture this completed runtime; do not re-enter the chatRuntime lazy initializer.
@@ -677,14 +686,23 @@ class AppContainer(
     }
     // ── ViewModel Factory ─────────────────────────────────────
 
-    fun chatViewModelFactory(): ChatViewModelFactory =
-        ChatViewModelFactory(
-            application, database, chatDao, settingsManager, memoryManager, skillManager, appContext, sandboxManagerFactory,
-            autoBackupSettings, conversationRepository, settingsRepository, conversationSettingsTransfers,
-            ::startProcessServices, providerRegistry,
-            taskManager, loopManager, conversationExecutionCoordinator,
-            automationExecutionGate, conversationStateRegistry, shellConfirmationController,
-            askUserController,
-            mcpRegistry, chatRuntime,
+    fun chatViewModelFactory(): ChatViewModelFactory = ChatViewModelFactory {
+        ChatViewModel(
+            application = application,
+            conversationRepository = conversationRepository,
+            settingsRepository = settingsRepository,
+            data = PhoneChatDataFactory(
+                database, chatDao, settingsManager, memoryManager, skillManager,
+                conversationSettingsTransfers, autoBackupSettings,
+            ),
+            models = PhoneChatModelFactory(providerRegistry, settingsManager),
+            speechStore = settingsManager.textToSpeech,
+            activity = PhoneChatActivity(conversationStateRegistry, shellConfirmationController, askUserController),
+            automation = PhoneAutomation(taskManager, loopManager, conversationExecutionCoordinator, automationExecutionGate),
+            sandboxFactory = sandboxManagerFactory,
+            mcpRegistry = mcpRegistry,
+            chatRuntime = chatRuntime,
+            startProcessServices = ::startProcessServices,
         )
+    }
 }

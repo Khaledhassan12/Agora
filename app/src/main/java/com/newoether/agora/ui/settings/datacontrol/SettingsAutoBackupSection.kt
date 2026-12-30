@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -14,31 +16,34 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.newoether.agora.R
+import com.newoether.agora.data.BackupSettingsSnapshot
 import com.newoether.agora.data.SettingsBackupPreferenceStore
-import com.newoether.agora.ui.settings.SettingsGroup
-import com.newoether.agora.ui.settings.SettingsItem
-import com.newoether.agora.viewmodel.ChatViewModel
 import com.newoether.agora.ui.components.AgoraDropdownMenu
 import com.newoether.agora.ui.components.AgoraDropdownMenuItem
+import com.newoether.agora.ui.settings.SettingsGroup
+import com.newoether.agora.ui.settings.SettingsItem
+import com.newoether.agora.viewmodel.AutoBackupSettings
+import kotlinx.coroutines.flow.StateFlow
 
 private fun categoryLabelRes(key: String): Int = when (key) {
     "conversations" -> R.string.export_category_conversations
     "memories" -> R.string.export_category_memories
     "system_prompts" -> R.string.export_category_system_prompts
     "settings" -> R.string.export_category_settings
+    "sandbox_home" -> R.string.export_category_home
     "api_keys" -> R.string.export_category_api_keys
     else -> R.string.export_category_settings // fallback, never hit
 }
@@ -63,16 +68,25 @@ private fun resolveDisplayPath(uri: String): String {
 }
 
 @Composable
-internal fun AutoBackupSection(viewModel: ChatViewModel) {
-    val config by viewModel.settings.backup.collectAsState()
-    val backup = viewModel.dataControl.backup
+internal fun AutoBackupSection(
+    preferences: StateFlow<BackupSettingsSnapshot>,
+    backup: AutoBackupSettings,
+) {
+    val config by preferences.collectAsState()
 
     SettingsGroup(title = stringResource(R.string.auto_backup_title), items = buildList {
         // Toggle
         add {
             SettingsItem(
                 headlineContent = { Text(stringResource(R.string.auto_backup_title)) },
-                supportingContent = { Text(stringResource(R.string.auto_backup_subtitle)) },
+                supportingContent = {
+                    val text = when {
+                        config.review == "paused" -> R.string.backup_recovery_notice
+                        config.enabled && "sandbox_home" in config.categories.split(',') -> R.string.home_backup_warning
+                        else -> R.string.auto_backup_subtitle
+                    }
+                    Text(stringResource(text))
+                },
                 leadingContent = {
                     Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.primary)
                 },
@@ -306,7 +320,7 @@ private fun AutoBackupCategoriesItem(categories: String, onSelect: (String) -> U
 }
 
 @Composable
-private fun AutoBackupCategoriesDialog(
+internal fun AutoBackupCategoriesDialog(
     selectedKeys: Set<String>,
     onDismiss: () -> Unit,
     onConfirm: (Set<String>) -> Unit
@@ -316,6 +330,7 @@ private fun AutoBackupCategoriesDialog(
         "memories" to R.string.export_category_memories,
         "system_prompts" to R.string.export_category_system_prompts,
         "settings" to R.string.export_category_settings,
+        "sandbox_home" to R.string.export_category_home,
         "api_keys" to R.string.export_category_api_keys
     )
     var current by remember { mutableStateOf(selectedKeys) }
@@ -327,29 +342,18 @@ private fun AutoBackupCategoriesDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.auto_backup_categories_dialog_title), fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 categoryOptions.forEach { (key, labelRes) ->
                     CheckRow(
                         checked = key in current,
                         onToggle = { checked ->
                             current = if (checked) current + key else current - key
                         },
-                        label = stringResource(labelRes)
+                        label = stringResource(labelRes),
+                        supportingText = if (key == "sandbox_home") stringResource(R.string.home_backup_scope) else null,
                     )
                 }
-                if (apiKeysChecked) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Warning, null, modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            stringResource(R.string.auto_backup_api_key_warning),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
+                BackupSelectionWarning(home = "sandbox_home" in current, credentials = apiKeysChecked)
             }
         },
         confirmButton = {

@@ -2,61 +2,54 @@ package com.newoether.agora.ui.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Api
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.VpnKey
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import com.newoether.agora.data.WebSearchKeyEditor
-import com.newoether.agora.util.Constants
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.newoether.agora.R
+import com.newoether.agora.data.WebSearchKeyEditor
+import com.newoether.agora.data.repository.WebSearchSettings
 import com.newoether.agora.ui.common.PersistedSliderFeedbackGate
-import com.newoether.agora.util.noOpBringIntoView
-import com.newoether.agora.viewmodel.ChatViewModel
-import kotlinx.coroutines.delay
-import com.newoether.agora.ui.components.optionClickable
 import com.newoether.agora.ui.components.SecretVisibilityToggle
+import com.newoether.agora.ui.components.optionClickable
 import com.newoether.agora.ui.components.rememberSecretVisible
 import com.newoether.agora.ui.components.secretVisualTransformation
+import com.newoether.agora.util.Constants
+import com.newoether.agora.util.noOpBringIntoView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsWebSearchPage(viewModel: ChatViewModel, onBack: () -> Unit) {
-    val webSearchEnabled by viewModel.settings.webSearch.webSearchEnabled.state.collectAsState()
-    val webSearchProvider by viewModel.settings.webSearch.webSearchProvider.state.collectAsState()
-    val keys by viewModel.settings.webSearch.keyEditor.collectAsState(WebSearchKeyEditor())
-    val webSearchNumResults by viewModel.settings.webSearch.webSearchNumResults.state.collectAsState()
-    val webSearchBaseUrl by viewModel.settings.webSearch.baseUrl.collectAsState()
+internal fun SettingsWebSearchPage(
+    webSearch: WebSearchSettings,
+    documentation: StateFlow<Boolean>,
+    onBack: () -> Unit,
+) {
+    val webSearchEnabled by webSearch.webSearchEnabled.state.collectAsState()
+    val webSearchProvider by webSearch.webSearchProvider.state.collectAsState()
+    val keys by webSearch.keyEditor.collectAsState(WebSearchKeyEditor())
+    val webSearchBaseUrl by webSearch.baseUrl.collectAsState()
     var showProviderDialog by remember { mutableStateOf(false) }
     var editedKey by remember(webSearchProvider) { mutableStateOf<String?>(null) }
     val apiKeyText = editedKey ?: keys.separate[webSearchProvider].orEmpty()
-    val resultCountGate = remember {
-        PersistedSliderFeedbackGate(
-            initialPersisted = webSearchNumResults,
-            toDisplay = Int::toFloat,
-        )
-    }
-    LaunchedEffect(webSearchNumResults) { resultCountGate.reconcile(webSearchNumResults) }
 
     // No-op bring-into-view to prevent auto-scrolling on text field focus
-    val showDocFab by viewModel.settings.application.showDocumentationFab.state.collectAsState()
+    val showDocFab by documentation.collectAsState()
 
     CollapsingSettingsScaffold(
         title = stringResource(R.string.web_search_title),
@@ -71,9 +64,9 @@ fun SettingsWebSearchPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                             supportingContent = { Text(stringResource(R.string.web_search_enable_desc)) },
                             leadingContent = { Icon(Icons.Rounded.Language, null, tint = MaterialTheme.colorScheme.primary) },
                             trailingContent = {
-                                Switch(checked = webSearchEnabled, onCheckedChange = { viewModel.settings.webSearch.webSearchEnabled.set(it) })
+                                Switch(checked = webSearchEnabled, onCheckedChange = { webSearch.webSearchEnabled.set(it) })
                             },
-                            modifier = Modifier.clickable { viewModel.settings.webSearch.webSearchEnabled.set(!webSearchEnabled) }
+                            modifier = Modifier.clickable { webSearch.webSearchEnabled.set(!webSearchEnabled) }
                         )
                     }
 
@@ -103,7 +96,7 @@ fun SettingsWebSearchPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                         if (webSearchProvider == "deepseek") {
                             add {
                                 DeepSeekSearchKeyRow(keys.useDeepSeek, keys.hasDeepSeek) {
-                                    viewModel.settings.webSearch.setUseDeepSeekSearchKey(it)
+                                    webSearch.setUseDeepSeekSearchKey(it)
                                 }
                             }
                         }
@@ -138,7 +131,7 @@ fun SettingsWebSearchPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                                                 OutlinedTextField(
                                                     value = apiKeyText,
                                                     enabled = keys.readable,
-                                                    onValueChange = { editedKey = it; viewModel.settings.webSearch.setWebSearchApiKey(webSearchProvider, it) },
+                                                    onValueChange = { editedKey = it; webSearch.setWebSearchApiKey(webSearchProvider, it) },
                                                     placeholder = {
                                                         Text(
                                                             stringResource(
@@ -177,7 +170,7 @@ fun SettingsWebSearchPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                                         Spacer(modifier = Modifier.width(16.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(stringResource(R.string.web_search_searxng_url), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface)
-                                            val search = viewModel.settings.webSearch
+                                            val search = webSearch
                                             val address = remember(search) { WebSearchAddressDraft(webSearchBaseUrl) }
                                             LaunchedEffect(webSearchBaseUrl) { address.accept(webSearchBaseUrl) }
                                             LaunchedEffect(address.input.text) {
@@ -210,144 +203,28 @@ fun SettingsWebSearchPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                     }
                 })
 
-                if (webSearchEnabled) {
-                    SettingsGroup(title = stringResource(R.string.web_search_advanced), items = buildList {
-                        add {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 16.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
-                                    Spacer(modifier = Modifier.width(16.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            stringResource(R.string.web_search_num_results),
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            stringResource(
-                                                R.string.web_search_num_results_desc,
-                                                resultCountGate.displayed.toInt(),
-                                            ),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 4.dp)
-                                        )
-                                        Slider(
-                                            value = resultCountGate.displayed,
-                                            onValueChange = resultCountGate::updateFromGesture,
-                                            onValueChangeFinished = {
-                                                val committed = resultCountGate.displayed.toInt()
-                                                if (committed == webSearchNumResults) {
-                                                    resultCountGate.settleWithoutWrite(
-                                                        webSearchNumResults,
-                                                        committed.toFloat(),
-                                                    )
-                                                } else {
-                                                    resultCountGate.expectPersisted(
-                                                        committed,
-                                                        committed.toFloat(),
-                                                    )
-                                                    viewModel.settings
-                                                        .webSearch.webSearchNumResults.set(committed)
-                                                }
-                                            },
-                                            valueRange = 1f..10f,
-                                            steps = 8,
-                                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    })
-                }
+                WebResultCountGroup(webSearchEnabled, webSearch)
             }
 
             if (showDocFab) { Spacer(modifier = Modifier.height(80.dp)) }
     }
 
     if (showProviderDialog) {
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            onDismissRequest = { showProviderDialog = false },
-            title = { Text(stringResource(R.string.web_search_select_provider), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 480.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    val providers = listOf(
-                        "duckduckgo" to R.string.web_search_duckduckgo,
-                        "brave" to R.string.web_search_brave,
-                        "kagi" to R.string.web_search_kagi,
-                        "serper" to R.string.web_search_serper,
-                        "tavily" to R.string.web_search_tavily,
-                        "exa" to R.string.web_search_exa,
-                        "deepseek" to R.string.web_search_deepseek,
-                        "searxng" to R.string.web_search_searxng
-                    )
-                    providers.forEach { (key, labelRes) ->
-                        SettingsItem(
-                            headlineContent = { Text(stringResource(labelRes), fontWeight = if (webSearchProvider == key) FontWeight.Bold else FontWeight.Normal) },
-                            supportingContent = {
-                                Text(
-                                    stringResource(
-                                        when (key) {
-                                            "brave" -> R.string.web_search_brave_desc
-                                            "kagi" -> R.string.web_search_kagi_desc
-                                            "serper" -> R.string.web_search_serper_desc
-                                            "tavily" -> R.string.web_search_tavily_desc
-                                            "exa" -> R.string.web_search_exa_desc
-                                            "deepseek" -> R.string.web_search_deepseek_desc
-                                            "searxng" -> R.string.web_search_searxng_desc
-                                            "duckduckgo" -> R.string.web_search_duckduckgo_desc
-                                            else -> R.string.web_search_brave_desc
-                                        }
-                                    )
-                                )
-                            },
-                            leadingContent = {
-                                RadioButton(
-                                    selected = webSearchProvider == key,
-                                    onClick = {
-                                        viewModel.settings.webSearch.webSearchProvider.set(key)
-                                        showProviderDialog = false
-                                    }
-                                )
-                            },
-                            modifier = Modifier.optionClickable {
-                                viewModel.settings.webSearch.webSearchProvider.set(key)
-                                showProviderDialog = false
-                            }
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showProviderDialog = false }) { Text(stringResource(R.string.provider_cancel)) } }
-        )
+        SearchProviderDialog(webSearchProvider, webSearch.webSearchProvider::set) {
+            showProviderDialog = false
+        }
     }
 }
 
 @Composable
 internal fun DeepSeekSearchKeyRow(checked: Boolean, available: Boolean, onChange: (Boolean) -> Unit) {
-    val enabled = available || checked
-    SettingsItem(
-        headlineContent = { Text(stringResource(R.string.embedding_use_saved_key, Constants.PROVIDER_DEEPSEEK)) },
-        supportingContent = {
-            Text(stringResource(if (available) R.string.speech_use_saved_key_desc else R.string.no_api_key_configured))
-        },
-        leadingContent = { Icon(Icons.Rounded.VpnKey, null, tint = MaterialTheme.colorScheme.primary) },
-        trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = null) },
-        modifier = Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+    SettingsSwitchItem(
+        title = stringResource(R.string.embedding_use_saved_key, Constants.PROVIDER_DEEPSEEK),
+        description = stringResource(if (available) R.string.speech_use_saved_key_desc else R.string.no_api_key_configured),
+        icon = Icons.Rounded.VpnKey,
+        checked = checked,
+        enabled = available || checked,
+        onCheckedChange = onChange,
     )
 }
 
@@ -376,4 +253,145 @@ internal class WebSearchAddressDraft(initial: String) {
             if (input.text.toString() != address) input.edit { replace(0, length, address) }
         }
     }
+}
+
+@Composable
+private fun WebResultCountGroup(
+    webSearchEnabled: Boolean,
+    settings: WebSearchSettings,
+) {
+    val webSearchNumResults by settings.webSearchNumResults.state.collectAsState()
+    val resultCountGate = remember {
+        PersistedSliderFeedbackGate(
+            initialPersisted = webSearchNumResults,
+            toDisplay = Int::toFloat,
+        )
+    }
+    LaunchedEffect(webSearchNumResults) { resultCountGate.reconcile(webSearchNumResults) }
+    if (webSearchEnabled) {
+        SettingsGroup(title = stringResource(R.string.web_search_advanced), items = buildList {
+            add {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.web_search_num_results),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.web_search_num_results_desc,
+                                    resultCountGate.displayed.toInt(),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                            Slider(
+                                value = resultCountGate.displayed,
+                                onValueChange = resultCountGate::updateFromGesture,
+                                onValueChangeFinished = {
+                                    val committed = resultCountGate.displayed.toInt()
+                                    if (committed == webSearchNumResults) {
+                                        resultCountGate.settleWithoutWrite(
+                                            webSearchNumResults,
+                                            committed.toFloat(),
+                                        )
+                                    } else {
+                                        resultCountGate.expectPersisted(
+                                            committed,
+                                            committed.toFloat(),
+                                        )
+                                        settings
+                                            .webSearchNumResults.set(committed)
+                                    }
+                                },
+                                valueRange = 1f..10f,
+                                steps = 8,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        })
+    }
+}
+
+@Composable
+private fun SearchProviderDialog(
+    webSearchProvider: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        onDismissRequest = { onDismiss() },
+        title = { Text(stringResource(R.string.web_search_select_provider), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                val providers = listOf(
+                    "duckduckgo" to R.string.web_search_duckduckgo,
+                    "brave" to R.string.web_search_brave,
+                    "kagi" to R.string.web_search_kagi,
+                    "serper" to R.string.web_search_serper,
+                    "tavily" to R.string.web_search_tavily,
+                    "exa" to R.string.web_search_exa,
+                    "deepseek" to R.string.web_search_deepseek,
+                    "searxng" to R.string.web_search_searxng
+                )
+                providers.forEach { (key, labelRes) ->
+                    SettingsItem(
+                        headlineContent = { Text(stringResource(labelRes), fontWeight = if (webSearchProvider == key) FontWeight.Bold else FontWeight.Normal) },
+                        supportingContent = {
+                            Text(
+                                stringResource(
+                                    when (key) {
+                                        "brave" -> R.string.web_search_brave_desc
+                                        "kagi" -> R.string.web_search_kagi_desc
+                                        "serper" -> R.string.web_search_serper_desc
+                                        "tavily" -> R.string.web_search_tavily_desc
+                                        "exa" -> R.string.web_search_exa_desc
+                                        "deepseek" -> R.string.web_search_deepseek_desc
+                                        "searxng" -> R.string.web_search_searxng_desc
+                                        "duckduckgo" -> R.string.web_search_duckduckgo_desc
+                                        else -> R.string.web_search_brave_desc
+                                    }
+                                )
+                            )
+                        },
+                        leadingContent = {
+                            RadioButton(
+                                selected = webSearchProvider == key,
+                                onClick = {
+                                    onSelect(key)
+                                    onDismiss()
+                                }
+                            )
+                        },
+                        modifier = Modifier.optionClickable {
+                            onSelect(key)
+                            onDismiss()
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onDismiss() }) { Text(stringResource(R.string.provider_cancel)) } }
+    )
 }

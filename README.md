@@ -12,6 +12,8 @@
 
 [Website](https://agora.newoether.com) · [User manual](https://newo-ether.github.io/Agora/) · [Watch the demo](https://youtu.be/P0p5PzROC0I) · [Agora Desktop for Windows](https://github.com/newo-ether/AgoraDesktop)
 
+[![Support Agora on Afdian](https://img.shields.io/badge/Support_Agora-Afdian-7651D4?style=for-the-badge)](https://afdian.com/a/newoether)
+
 </div>
 
 <table>
@@ -174,6 +176,10 @@ bash gradlew assembleFdroidRelease
 The APK goes under `app/build/outputs/apk/fdroid/release/`. Without a release keystore in `local.properties`, Gradle signs the build with the debug key.
 
 [Architecture](ARCHITECTURE.md) · [Development contracts](development/README.md) · [Manual sources](docs/en/) · [Documentation maintenance](development/documentation-maintenance.md)
+
+## Support
+
+**[Support Agora on Afdian](https://afdian.com/a/newoether)** to help fund development of the Android app.
 
 ## Contributing and license
 

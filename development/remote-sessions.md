@@ -571,6 +571,11 @@ native anchor and its layout settle. An older owner without an anchor must still
 remove the outgoing path before reveal. Clear the request on navigation or error.
 An idle subagent with native message grants uses the same action row and guards
 as the main conversation. Scope all actions to the selected child.
+While a session or draft switch still paints the outgoing history under the cover,
+keep its assistant buttons, branch positions and Compact affordance in place.
+The retained list accepts no commands, even if the incoming session reuses a row
+ID. Replace presentation and commands together when the incoming list takes over.
+A history-only source still has no assistant action row.
 Render pending sends in ComposerStatusColumn keyed to the current owner and
 ordered input IDs, with attachment counts when supplied. Queue changes must not
 move the text field or carry an outgoing stack into a different chat. For every
@@ -1135,3 +1140,62 @@ The scrollable list reserves 104dp below its last row: the 64dp action, 24dp
 bottom inset and a 16dp clear gap. The final row must scroll fully above the FAB.
 Remote exposes the native ultrafast tier when advertised for that device/model, keeps its wire ID unchanged and uses the localized Ultra Fast label. Do not invent availability for another model/account.
 While Remote Search is open, matches and count may update as pages arrive without moving the viewport. Automatic positioning is admitted once after input settles; a page, hydration or result refresh cannot renew it. Explicit Previous/Next still positions the requested match. Selection uses match identity, not a stale index into a new list. An ongoing seek must resolve the current index of that identity as pages are prepended.
+
+## Tool row continuity
+
+Sending, reconnecting and leaving the page suspend the live runtime. Keep Todo,
+Goal and Subagent visible on return to the same verified conversation. Use the
+device, adapter, native scope, session ID and canonical reference together.
+A refreshed grant can rotate its binding. A draft, changed identity, unavailable
+source or failed access check must not inherit a preview. Clear previews when
+forgetting a device. Keep at most eight conversations in the screen state, never
+on disk. An omitted runtime or child list during refresh is pending. A supplied
+runtime replaces plan and goal together, including an empty plan or absent goal.
+An explicit empty child list removes prior children. Use current agent rows for
+selection and status subscriptions, and current verified controls for questions,
+approvals and sends. Exercise these transitions in RemoteToolPreviewTest.
+
+## Remote reads and presentation ownership
+
+RemoteViewModel owns selection, refresh generation and cancellation. RemoteReadLoop
+owns catalog reads, live subscription, reconnect classification and duplicate
+notice suppression for one captured generation. Revalidate after every
+suspension. Only an admitted grant enables controls. A fallback snapshot is
+display-only. RemoteHistoryPager owns the active load-more job, cursor and
+search pagination. It shares the head page's mutation lock and hydration cache.
+Read outside the lock, then recheck cursor, generation and publication ownership.
+Invalidate both jobs before changing selection. Keep the three-second retry,
+first recoverable disconnect grace, current prompt lifetime and newest draft.
+The composer owns transient menu and editor presentation, never credentials or
+connection state. Keep stable conversation keys separate from revocable access.
+Verify switching, reconnect, paging and search together with the shared tools row.
+
+### Remote input acceptance
+
+Use `RemoteState.sendAvailability` for the primary action, microphone and busy
+frame. The editor contributes draft presence and the last displayed attempt ID.
+A QUEUED receipt releases the matching text and marks that attempt as shown.
+A later DELIVERED receipt cannot revive the spinner. A direct receipt waits for
+its own busy frame. Preserve edits made after submission. When the draft is
+empty, show Stop for a running turn or a queued row. An actionable stop requires
+the current turn ID and grant. A queue row alone cannot authorize it. Cover these
+transitions in `RemoteSendAvailabilityTest` and rerun the Remote controller tests.
+
+### Desktop answer media
+
+A model audio or video embed with a matching Desktop artifact uses the same
+Remote player and private cache as a user attachment. Resolve by native slot,
+message revision and access owner. A link alone grants no file access.
+Download on demand, share concurrent transfers and revalidate ownership before
+reuse. Preserve the original content and caption where available. The Desktop
+contract is development/remote-answer-media.md in the peer repository.
+
+### Presentation lifetimes
+
+The device catalog owns its visible-row tracking and pagination. An outgoing
+catalog remains readable but must revalidate source and session before invoking
+actions. Chat input menus follow the access grant. History retains its original
+payload owner and loaders through the exit transition, including file and tool
+reads. Keep first positioning and drag-triggered pagination separate from
+composition. Recheck a draft-to-session transition, child return, inactive
+search, a switch during a pending file read and re-entry with cached playback.
