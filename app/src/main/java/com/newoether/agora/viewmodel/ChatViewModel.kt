@@ -1,13 +1,14 @@
 package com.newoether.agora.viewmodel
 
 import android.app.Application
+import com.newoether.agora.data.deletionTarget
+import com.newoether.agora.data.ConversationDeletionTarget
 import com.newoether.agora.data.dataStore
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.newoether.agora.R
 import com.newoether.agora.api.LlmProvider
-import com.newoether.agora.data.AutoBackupManager
 import com.newoether.agora.data.ConversationSettings
 import com.newoether.agora.data.DataExporter
 import com.newoether.agora.data.DataImporter
@@ -18,7 +19,6 @@ import com.newoether.agora.data.replaceCustomProviderIdsForDisplay
 import com.newoether.agora.data.repository.ConversationRepository
 import com.newoether.agora.data.repository.observeConversationPlan
 import com.newoether.agora.data.repository.observeDrawerGeneratingConversationIds
-import com.newoether.agora.ui.chat.observeDrawerInteractions
 import com.newoether.agora.data.repository.observeSubagents
 import com.newoether.agora.data.repository.observeParentConversationId
 import com.newoether.agora.data.repository.ConversationSettingsTransferCoordinator
@@ -41,9 +41,7 @@ import java.io.File
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatViewModel(
     application: Application,
-    // [chatDao] and [settingsManager] are retained ONLY to pass to ImportExportManager,
-    // which threads them into DataExporter/DataImporter (bulk data-layer utilities that
-    // genuinely need raw DAO/DataStore). All other managers use repositories uniformly.
+    // Bulk import/export needs the DAO and the settings store.
     private val database: com.newoether.agora.data.local.ChatDatabase,
     private val chatDao: com.newoether.agora.data.local.ChatDao,
     private val settingsManager: com.newoether.agora.data.SettingsManager,
@@ -52,7 +50,7 @@ class ChatViewModel(
     private val appContext: Context,
     private val sandboxFactory: SandboxManagerFactory? = null,
     // All injected via AppContainer/ChatViewModelFactory — the single construction site.
-    autoBackupManager: AutoBackupManager,
+    autoBackupSettings: AutoBackupSettings,
     conversationRepository: ConversationRepository,
     settingsRepository: SettingsRepository,
     conversationSettingsTransfers: ConversationSettingsTransferCoordinator,
@@ -82,7 +80,7 @@ class ChatViewModel(
     private val convRepo: ConversationRepository = conversationRepository
     private val conversationWorkspaces = ConversationWorkspaceStore(
         conversations = conversationRepository,
-        settings = settingsRepository,
+        settings = settingsRepository.conversationEdits,
         transfers = conversationSettingsTransfers,
         scope = viewModelScope,
         peerDraft = PeerNewChatScope(application as? com.newoether.agora.AgoraApplication, viewModelScope),
@@ -92,15 +90,15 @@ class ChatViewModel(
     /** Display-only `shell://` Markdown images for native chat, read from the live device settings. */
     internal val shellMarkdownMedia = com.newoether.agora.ui.chat.message.ShellMarkdownMedia(
         context = appContext,
-        devices = { settingsRepository.shellDevices.value },
-        sandboxEnabled = { settingsRepository.sandboxEnabled.value },
+        devices = { settingsRepository.shell.devices.value },
+        sandboxEnabled = { settingsRepository.tools.sandboxEnabled.state.value },
         sandbox = { sandboxFactory?.takeIf { it.isAvailable() }?.create() },
         scope = viewModelScope,
     )
     private val attachmentProcessor = AttachmentImportProcessor(application)
     private val composerDrafts = ComposerDraftController(
         persistence = conversationWorkspaces,
-        conversations = conversationRepository,
+        releaseAttachments = conversationRepository.drafts::deleteUnreferencedDraftAttachmentFiles,
         hydrateAttachment = attachmentProcessor::hydrateDraftAttachment,
     )
     internal val conversationComposer = ConversationComposerController(
@@ -120,8 +118,7 @@ class ChatViewModel(
         memory = memoryManager,
         skills = skillManager,
         settings = settingsRepository,
-        backupManager = autoBackupManager,
-        backupSchedule = AndroidAutoBackupSchedulePort(application),
+        backup = autoBackupSettings,
         scope = viewModelScope,
         storageReportSource = {
             com.newoether.agora.data.StorageUsageCalculator(application, database).compute()
@@ -168,12 +165,11 @@ class ChatViewModel(
         resumeAutomationScheduling = taskManager::refreshSchedulingAfterImport,
     )
 
-    /** Local (on-device) chat-model configuration CRUD. */
-    val modelManager = ModelManager(settings, viewModelScope)
     internal val customModelConfiguration = CustomModelConfigurationController(
-        providers = providerRegistry,
+        providers = settingsManager.providerEditorStore,
         conversations = convRepo,
-        settings = settings,
+        models = settingsManager.modelPreferenceStore,
+        providerSettings = settings.providers,
         scope = viewModelScope,
         onModelReferenceReplaced = { oldModelId, newModelId ->
             selectionController.replaceActiveModelReference(oldModelId, newModelId)
@@ -193,10 +189,6 @@ class ChatViewModel(
         scope = viewModelScope,
         apply = com.newoether.agora.api.HttpClient::setProxy,
     )
-    private val localModelCatalogSynchronizer = LocalModelCatalogSynchronizer(
-        settings = settings,
-        scope = viewModelScope,
-    )
     private val startupMaintenance by lazy {
         StartupMaintenanceCoordinator(
             settings = settings,
@@ -204,7 +196,7 @@ class ChatViewModel(
             currentVersion = ::getCurrentVersion,
             checkUpdate = UpdateChecker::check,
             onUpdateFound = { _updateDialogData.value = it },
-            startAutoBackup = dataControl::startAutoBackup,
+            startAutoBackup = dataControl.backup::reconcile,
             startSemanticIndex = ragManager::startPostList,
         )
     }
@@ -215,7 +207,7 @@ class ChatViewModel(
             startProcessServices()
             proxySettingsSynchronizer.start()
             startupMaintenance.start()
-            localModelCatalogSynchronizer.start()
+            settings.localModels.catalog.reconcile()
         }
     }
 
@@ -227,7 +219,6 @@ class ChatViewModel(
         SemanticSearchService(
             settings = settings,
             activeEmbeddingConfig = { ragManager.activeEmbeddingModel.value },
-            resolveEmbeddingApiKey = ragManager::resolveEmbeddingApiKey,
             search = generationManager::semanticSearch,
         )
     }
@@ -239,7 +230,7 @@ class ChatViewModel(
 
     /** Local Sandbox attachments need the toggle on and a rootfs that is actually installed. */
     val sandboxAttachmentReady: Boolean
-        get() = settings.sandboxEnabled.value && sandboxManager?.let {
+        get() = settings.tools.sandboxEnabled.state.value && sandboxManager?.let {
             !it.isInstallingRootfs.value && it.isAvailableSync()
         } == true
     val mcpServerSnapshots: StateFlow<Map<String, com.newoether.agora.mcp.McpServerSnapshot>>
@@ -255,7 +246,6 @@ class ChatViewModel(
         // releases every reference the runtime holds to this ViewModel graph.
         chatRuntime.clients.detach(phoneClient)
         chatRuntime.requestBuilder.extraSystemPromptProvider = null
-        dataControl.destroy()
         voiceChat.release()
         speechOutput.releaseAll()
         shellMarkdownMedia.release()
@@ -271,7 +261,7 @@ class ChatViewModel(
             scope = viewModelScope,
             conversations = convRepo,
             registry = generationRegistry,
-            defaultModel = settings.selectedModel,
+            defaultModel = settings.models.selected,
             validModels = settings.validChatModels(viewModelScope),
             scrollRequests = scrollRequests,
             renderStore = { renderStore },
@@ -306,14 +296,6 @@ class ChatViewModel(
         SharingStarted.Eagerly,
         SubagentFamilySnapshot(),
     )
-    val currentSubagents = combine(currentConversationId, currentSubagentFamily) { id, family ->
-        id to family.forSelection(id)?.agents.orEmpty()
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(0, replayExpirationMillis = 0),
-        null to emptyList(),
-    )
-
     private val subagentDeliveryOnOpen = viewModelScope.launch {
         currentConversationId.collect { id -> id?.let(chatRuntime.onConversationOpened) }
     }
@@ -321,11 +303,11 @@ class ChatViewModel(
     val currentPlan = observeSelectedPlan(
         currentConversationId, convRepo::observeConversationPlan, emptyPlan,
     ).stateIn(viewModelScope, SharingStarted.Eagerly, null to emptyPlan)
-    private val currentInteractions = combine(
+    // Readiness requires both controllers to have emitted for the selected owner.
+    // Grouping questions and building the cards belong to the visible surface.
+    private val interactionOwner = combine(
         currentConversationId, askUser.requests, shellConfirmation.pendingShellCommand,
-    ) { id, questions, shell ->
-        id to com.newoether.agora.ui.chat.interaction.userInteractions(id, questions, shell)
-    }
+    ) { id, _, _ -> id }.distinctUntilChanged()
     val selectedConversationGenerationSnapshot: StateFlow<ConversationGenerationSnapshot>
         get() = selectionController.selectedConversationGenerationSnapshot
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -434,12 +416,12 @@ class ChatViewModel(
         loadedMessagesConversationId = conversationUi.loadedMessagesConversationId,
         todo = currentPlan.map { (id, plan) -> id to plan.todos },
         family = currentSubagentFamily,
-        interactions = currentInteractions,
+        interactionOwner = interactionOwner,
     ).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val providerModelSync = ProviderModelSyncController(
         providers = providerRegistry,
-        settings = settings,
+        catalog = settingsManager.providerCatalog,
         scope = viewModelScope,
     )
     private val providerModelSyncUi by lazy {
@@ -460,9 +442,9 @@ class ChatViewModel(
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
     )
     val snackbarMessage = merge(_snackbarMessage, chatRuntime.snackbarEvents)
-        .map { it.forDisplay(settings.customProviders.value) }
+        .map { it.forDisplay(settings.providers.customProviders.value) }
     fun displayText(text: String): String =
-        replaceCustomProviderIdsForDisplay(text, settings.customProviders.value)
+        replaceCustomProviderIdsForDisplay(text, settings.providers.customProviders.value)
 
     fun emitSnackbar(message: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
         viewModelScope.launch { _snackbarMessage.emit(SnackbarEvent(message, actionLabel, onAction)) }
@@ -473,7 +455,7 @@ class ChatViewModel(
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
     )
     val conversationShareText = _conversationShareText
-        .map { replaceCustomProviderIdsForDisplay(it, settings.customProviders.value) }
+        .map { replaceCustomProviderIdsForDisplay(it, settings.providers.customProviders.value) }
 
     private val _firstMessageCommitted = MutableSharedFlow<String>(
         replay = 0,
@@ -499,8 +481,6 @@ class ChatViewModel(
 
     val messages: StateFlow<List<ChatMessage>> = conversationUi.messages
     val isLoading: StateFlow<Boolean> = conversationUi.isLoading
-    val generatingInConversationId: StateFlow<String?> =
-        conversationUi.generatingInConversationId
     val generationSnapshot: StateFlow<ConversationGenerationSnapshot> =
         conversationUi.generationSnapshot
 
@@ -535,21 +515,17 @@ class ChatViewModel(
         currentConversationId = currentConversationId,
         registry = generationRegistry,
         scope = viewModelScope,
-        configuredModel = { settings.contextCompactModel.value },
+        configuredModel = { settings.compaction.contextCompactModel.state.value },
         currentModel = { currentActiveModel.value },
-        configuredPrompt = { settings.contextCompactPrompt.value },
-        configuredRetainCount = { settings.contextCompactRetainCount.value },
-        configuredPreserveSystemPrompt = { settings.contextCompactPreserveSystemPrompt.value },
+        configuredPrompt = { settings.compaction.contextCompactPrompt.state.value },
+        configuredRetainCount = { settings.compaction.contextCompactRetainCount.state.value },
+        configuredPreserveSystemPrompt = { settings.compaction.contextCompactPreserveSystemPrompt.state.value },
         compactManual = { request ->
             generationController.compactManual(currentConversationId.value, request)
         },
         failureMessage = { result -> compactFailureMessage(appContext, result) },
         onFailure = { message -> emitSnackbar(message) },
     )
-    fun setConversationSettings(convId: String?, value: ConversationSettings?) =
-        conversationWorkspaces.setConversationSettings(convId ?: NEW_CHAT_WORKSPACE_ID, value)
-    internal fun updateConversationSettings(convId: String?, update: (ConversationSettings) -> ConversationSettings) =
-        conversationWorkspaces.updateConversationSettings(convId ?: NEW_CHAT_WORKSPACE_ID, update)
     private val contextProjector by lazy {
         ConversationContextProjector(
             conversations = convRepo,
@@ -658,7 +634,7 @@ class ChatViewModel(
             stopGeneration = ::stopGeneration,
             emitSnackbar = { emitSnackbar(it) },
             callPreferences = VoiceCallPreferences(com.newoether.agora.data.VoiceCallSettingsStore(appContext.dataStore), viewModelScope),
-            appLanguage = { settings.appLanguage.value },
+            appLanguage = { settings.application.appLanguage.value },
         )
     }
 
@@ -672,7 +648,7 @@ class ChatViewModel(
         conversationUi.start()
     }
 
-    fun getCurrentVersion(): String {
+    private fun getCurrentVersion(): String {
         return try { appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "?" } catch (_: Exception) { "?" }
     }
     suspend fun checkForUpdates(): UpdateInfo? {
@@ -685,10 +661,7 @@ class ChatViewModel(
     suspend fun searchMessages(query: String, limit: Int = 20) = convRepo.searchMessages(query, limit)
     internal val sshHostKeyVerifier = SshHostKeyVerifier()
     internal val remoteEmbeddingConnectionTester by lazy {
-        RemoteEmbeddingConnectionTester(
-            resolveApiKey = ragManager::resolveEmbeddingApiKey,
-            resolveBaseUrl = ragManager::resolveEmbeddingBaseUrl,
-        )
+        RemoteEmbeddingConnectionTester()
     }
 
     fun createNewChat() = selectionController.createNewChat()
@@ -727,10 +700,17 @@ class ChatViewModel(
 
     fun setActiveModel(model: String) = selectionController.setActiveModel(model)
 
-    fun deleteConversation(
-        id: String,
-        expectedMessageIds: Set<String>? = null,
-        onResult: (Boolean) -> Unit = {},
+    internal suspend fun deletionTarget(id: String): ConversationDeletionTarget? =
+        convRepo.getConversation(id)?.deletionTarget()
+
+    internal fun deleteLocalConversation(target: ConversationDeletionTarget, onResult: (Boolean) -> Unit): Boolean =
+        chatRuntime.conversationLifecycle.deleteLocal(phoneClient, target, onResult)
+
+    internal fun deleteConversation(target: ConversationDeletionTarget, onResult: (Boolean) -> Unit): Boolean =
+        chatRuntime.conversationLifecycle.deleteDeviceCopy(phoneClient, target, onResult)
+
+    internal fun deleteConversation(
+        id: String, expectedMessageIds: Set<String>, onResult: (Boolean) -> Unit,
     ): Boolean = chatRuntime.conversationLifecycle.delete(phoneClient, id, expectedMessageIds, onResult)
 
     fun isConversationDeleteLocked(id: String): Boolean = chatRuntime.clients.isSubmissionFrozen(id)
@@ -792,9 +772,7 @@ class ChatViewModel(
             visiblePath = messages.value.toList(),
         )
 
-    suspend fun fetchModelsForProvider(name: String): List<String> = providerModelSyncUi.fetchModelsForProvider(name)
+    suspend fun fetchModelsForProvider(name: String): List<String> = providerRegistry.fetchModelsForProvider(name)
 
-    fun computeProviderFingerprint(): String = providerModelSyncUi.computeFingerprint()
-
-    fun fetchAvailableModels() = providerModelSyncUi.fetchAvailableModels()
+    fun fetchAvailableModels(onlyIfChanged: Boolean = false) = providerModelSyncUi.fetchAvailableModels(onlyIfChanged)
 }

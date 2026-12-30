@@ -93,14 +93,16 @@ internal fun ProviderRemoteEditor(
     onSaved: () -> Unit = onBack,
     creating: Boolean = false,
 ) {
-    val apiKeys by viewModel.settings.apiKeys.collectAsState()
-    val activeApiKeyIds by viewModel.settings.activeApiKeyIds.collectAsState()
-    val providerBaseUrls by viewModel.settings.providerBaseUrls.collectAsState()
-    val customProviders by viewModel.settings.customProviders.collectAsState()
-    val openAiResponsesApiEnabled by viewModel.settings.openAiResponsesApiEnabled.collectAsState()
-    val anthropicCacheEnabled by viewModel.settings.anthropicCacheEnabled.collectAsState()
-    val anthropicCacheTtl by viewModel.settings.anthropicCacheTtl.collectAsState()
-    val showDocFab by viewModel.settings.showDocumentationFab.collectAsState()
+    val connections by viewModel.settings.providers.connections.collectAsState()
+    val credentials = connections.credentials
+    val apiKeys = credentials.keys
+    val activeApiKeyIds = credentials.activeIds
+    val providerBaseUrls = connections.urls
+    val customProviders = connections.custom
+    val openAiResponsesApiEnabled = connections.defaults.responsesApi
+    val anthropicCacheEnabled = connections.defaults.promptCache
+    val anthropicCacheTtl = connections.defaults.cacheTtl
+    val showDocFab by viewModel.settings.application.showDocumentationFab.state.collectAsState()
 
     val customConfig = customProviders.firstOrNull { it.name == providerName }
     // Identity is fixed when the page opens. A successful rename removes the old name from the
@@ -136,13 +138,20 @@ internal fun ProviderRemoteEditor(
             ).takeIf { it in CACHE_TTLS } ?: "1h",
             apiKeys = apiKeys.filter { it.provider == providerName },
             activeKeyId = activeApiKeyIds[providerName],
+            providerId = customConfig?.providerId,
         )
     }
+    var originalUrl by remember(providerName) { mutableStateOf(storedUrl) }
     var start by remember(providerName) { mutableStateOf(stored) }
     var draft by remember(providerName) { mutableStateOf(stored) }
-    // An untouched draft follows external writes (cold load, import); a dirty one is kept.
-    LaunchedEffect(stored) {
-        if (draft == start) {
+    var showKeyDialog by remember { mutableStateOf<ApiKeyEntry?>(null) }
+    var showDeleteKeyConfirm by remember { mutableStateOf<ApiKeyEntry?>(null) }
+    // Never rebase an in-flight key edit onto a different provider with the same name.
+    LaunchedEffect(stored, storedUrl) {
+        if (draft == start && showKeyDialog == null && showDeleteKeyConfirm == null &&
+            (start.providerId == null || start.providerId == stored.providerId)
+        ) {
+            originalUrl = storedUrl
             start = stored
             draft = stored
         }
@@ -151,8 +160,6 @@ internal fun ProviderRemoteEditor(
     var nameError by remember { mutableStateOf(false) }
     var urlError by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var showKeyDialog by remember { mutableStateOf<ApiKeyEntry?>(null) }
-    var showDeleteKeyConfirm by remember { mutableStateOf<ApiKeyEntry?>(null) }
 
     val guardedBack = rememberUnsavedChangesBack(
         hasUnsavedChanges = draft != start,
@@ -164,19 +171,18 @@ internal fun ProviderRemoteEditor(
     val saveFailed = stringResource(R.string.provider_save_failed)
     fun save() {
         if (saving) return
+        val expected = start.copy(baseUrl = originalUrl)
         val url = draft.baseUrl.trim()
-            .takeUnless { !creating && isBuiltIn && storedUrl.isBlank() && it == defaultUrl }
+            .takeUnless { !creating && isBuiltIn && originalUrl.isBlank() && it == defaultUrl }
             .orEmpty()
+        val submitted = draft.copy(baseUrl = url)
         saving = true
         scope.launch {
             val result = try {
                 if (creating) {
-                    viewModel.customModelConfiguration.createProviderFromEditor(draft.copy(baseUrl = url))
+                    viewModel.customModelConfiguration.createProviderFromEditor(submitted)
                 } else {
-                    viewModel.customModelConfiguration.commitProviderEditor(
-                        providerName,
-                        draft.copy(baseUrl = url),
-                    )
+                    viewModel.customModelConfiguration.commitProviderEditor(expected, submitted)
                 }
             } finally {
                 saving = false
@@ -236,7 +242,7 @@ internal fun ProviderRemoteEditor(
                     onSignIn = {
                         // Signing in is the explicit choice for an account Provider; it joins
                         // the list without waiting for Save, like a key Provider's Save does.
-                        viewModel.settings.addBuiltInProvider(providerName)
+                        viewModel.settings.providers.addBuiltIn(providerName)
                         container.launchAccountAction(providerName, signIn = true)
                     },
                     onSignOut = { container.launchAccountAction(providerName, signIn = false) },

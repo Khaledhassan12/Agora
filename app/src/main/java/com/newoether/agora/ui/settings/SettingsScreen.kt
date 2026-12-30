@@ -244,10 +244,10 @@ fun SettingsAddItem(
 
 internal data class SettingsCategory(
     val key: String,
-    @StringRes val titleRes: Int,
-    @StringRes val descriptionRes: Int,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val descriptionRes: Int,
     val icon: ImageVector? = null,
-    @DrawableRes val iconRes: Int? = null,
+    @param:DrawableRes val iconRes: Int? = null,
 )
 
 internal data class SettingsGroupData(
@@ -337,7 +337,7 @@ fun SettingsScreen(
     LaunchedEffect(initialCategory) {
         if (initialCategory != null) selectedCategory = initialCategory
     }
-    val developerOptionsEnabled by viewModel.settings.developerOptionsEnabled.collectAsState()
+    val developerOptionsEnabled by viewModel.settings.application.developerOptionsEnabled.state.collectAsState()
     val settingsGroups = remember(developerOptionsEnabled) {
         buildList {
             addAll(baseSettingsGroups.map { group ->

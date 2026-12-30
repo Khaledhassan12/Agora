@@ -40,9 +40,9 @@ internal fun SettingsRepository.validChatModels(
 ): StateFlow<Set<String>?> = flow {
     awaitInitialLoad()
     combine(
-        enabledModels,
-        developerOptionsEnabled,
-        debugModelEnabled,
+        models.enabled,
+        application.developerOptionsEnabled.state,
+        application.debugModelEnabled.state,
         ::validChatModels,
     ).collect { emit(it) }
 }.stateIn(scope, SharingStarted.Eagerly, null)
@@ -434,7 +434,7 @@ internal class ConversationSelectionController(
                         return@withLock
                     }
                     newSelections[parentId] = targetMessage.id
-                    conversations.selectRunBranch(
+                    conversations.branchSelections.selectRunBranch(
                         conversationId = conversationId,
                         parentRunId = parentRunId,
                         runId = targetRunId,

@@ -61,16 +61,16 @@ import com.newoether.agora.viewmodel.ChatViewModel
 
 @Composable
 fun SettingsSubagentPage(viewModel: ChatViewModel, onBack: () -> Unit) {
-    val subagentToolsEnabled by viewModel.settings.subagentToolsEnabled.collectAsState()
-    val subagentDeleteEnabled by viewModel.settings.subagentDeleteEnabled.collectAsState()
-    val subagentMaxTotal by viewModel.settings.subagentMaxTotal.collectAsState()
-    val subagentMaxConcurrent by viewModel.settings.subagentMaxConcurrent.collectAsState()
-    val subagentEnabledModels by viewModel.settings.subagentEnabledModels.collectAsState()
-    val subagentRecommendedModel by viewModel.settings.subagentRecommendedModel.collectAsState()
-    val capsuleDisplayMode by viewModel.settings.subagentCapsuleDisplayMode.collectAsState()
-    val enabledModels by viewModel.settings.enabledModels.collectAsState()
-    val modelAliases by viewModel.settings.modelAliases.collectAsState()
-    val customProviders by viewModel.settings.customProviders.collectAsState()
+    val subagentToolsEnabled by viewModel.settings.automation.subagentToolsEnabled.state.collectAsState()
+    val subagentDeleteEnabled by viewModel.settings.automation.subagentDeleteEnabled.state.collectAsState()
+    val subagentMaxTotal by viewModel.settings.automation.subagentMaxTotal.state.collectAsState()
+    val subagentMaxConcurrent by viewModel.settings.automation.subagentMaxConcurrent.state.collectAsState()
+    val subagentEnabledModels by viewModel.settings.models.subagentEnabled.collectAsState()
+    val subagentRecommendedModel by viewModel.settings.models.subagentRecommended.collectAsState()
+    val capsuleDisplayMode by viewModel.settings.appearance.subagentCapsuleDisplayMode.state.collectAsState()
+    val enabledModels by viewModel.settings.models.enabled.collectAsState()
+    val modelAliases by viewModel.settings.models.aliases.collectAsState()
+    val customProviders by viewModel.settings.providers.customProviders.collectAsState()
 
     SettingsSubagentContent(
         subagentToolsEnabled = subagentToolsEnabled,
@@ -79,19 +79,19 @@ fun SettingsSubagentPage(viewModel: ChatViewModel, onBack: () -> Unit) {
         enabledModels = enabledModels,
         modelAliases = modelAliases,
         customProviders = customProviders,
-        onSubagentToolsEnabledChange = viewModel.settings::setSubagentToolsEnabled,
-        onAddModels = viewModel.settings::addSubagentModels,
-        onRemoveModel = viewModel.settings::removeSubagentModel,
-        onRecommendedModelChange = viewModel.settings::setSubagentRecommendedModel,
+        onSubagentToolsEnabledChange = viewModel.settings.automation.subagentToolsEnabled::set,
+        onAddModels = viewModel.settings.models::addSubagentModels,
+        onRemoveModel = viewModel.settings.models::removeSubagentModel,
+        onRecommendedModelChange = viewModel.settings.models::setSubagentRecommendedModel,
         onBack = onBack,
         capsuleDisplayMode = capsuleDisplayMode,
-        onCapsuleDisplayModeChange = viewModel.settings::setSubagentCapsuleDisplayMode,
+        onCapsuleDisplayModeChange = viewModel.settings.appearance.subagentCapsuleDisplayMode::set,
         subagentMaxTotal = subagentMaxTotal,
         subagentMaxConcurrent = subagentMaxConcurrent,
-        onSubagentMaxTotalChange = viewModel.settings::setSubagentMaxTotal,
-        onSubagentMaxConcurrentChange = viewModel.settings::setSubagentMaxConcurrent,
+        onSubagentMaxTotalChange = viewModel.settings.automation.subagentMaxTotal::set,
+        onSubagentMaxConcurrentChange = viewModel.settings.automation.subagentMaxConcurrent::set,
         subagentDeleteEnabled = subagentDeleteEnabled,
-        onSubagentDeleteEnabledChange = viewModel.settings::setSubagentDeleteEnabled,
+        onSubagentDeleteEnabledChange = viewModel.settings.automation.subagentDeleteEnabled::set,
     )
 }
 

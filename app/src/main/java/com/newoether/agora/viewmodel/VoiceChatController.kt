@@ -230,6 +230,7 @@ class VoiceChatController internal constructor(
         ttsSpectrum.reset()
         _uiState.value = VoiceChatUiState(
             phase = VoiceChatPhase.CONNECTING,
+            callId = java.util.UUID.randomUUID().toString(),
             isMuted = false,
             spectrumBars = List(VoiceSpectrumAnalyzer.DEFAULT_BAR_COUNT) { 0f },
             liveVisionMode = LiveVisionMode.OFF,
@@ -343,7 +344,7 @@ class VoiceChatController internal constructor(
     fun stopLiveVision() = liveVision.stop()
 
     /** Feeds the latest CameraX analysis frame into [LiveVisionController]. */
-    fun onCameraAnalysisFrame(image: ImageProxy) = liveVision.updateCameraFrame(image)
+    fun onCameraAnalysisFrame(cameraId: String?, image: ImageProxy) = liveVision.updateCameraFrame(cameraId, image)
 
     fun reportPermissionDenied() = emitSnackbar(appContext.getString(R.string.speech_input_permission_denied))
 

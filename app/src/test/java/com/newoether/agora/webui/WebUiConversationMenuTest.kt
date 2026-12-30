@@ -4,6 +4,7 @@ import com.newoether.agora.data.CustomProviderConfig
 import com.newoether.agora.data.local.DrawerConversationRow
 import com.newoether.agora.data.local.ChatEntity
 import com.newoether.agora.data.local.SyncRoot
+import com.newoether.agora.data.repository.ConversationSubagentLifecycle
 import com.newoether.agora.sync.PeerRecord
 import com.newoether.agora.sync.PeerSyncService
 import com.newoether.agora.data.repository.ConversationRepository
@@ -67,8 +68,7 @@ class WebUiConversationMenuTest {
             }
         }
         every { observeDrawerConversations(any()) } answers { list.map { rows -> rows.take(firstArg<Int>()) } }
-        every { subagentJobs } returns MutableStateFlow(emptyMap())
-        every { subagentGenerationIds } returns MutableStateFlow(emptySet())
+        every { subagents } returns ConversationSubagentLifecycle(MutableStateFlow(emptySet()))
         every { chatDao } returns mockk {
             every { observeSubagentParentIds(any()) } returns kotlinx.coroutines.flow.flowOf(emptyList())
             every { observeParentConversationId(any()) } returns kotlinx.coroutines.flow.flowOf(null)
@@ -217,6 +217,17 @@ class WebUiConversationMenuTest {
     }
 
     @Test
+    fun localConfirmationDoesNotDeleteANewOwnerWithTheSameIdAndTitle() = sync { send, received ->
+        coEvery { conversations.getConversation("b") } returns ChatEntity("b", "Beta", createdAt = 10L)
+        val offer = preview(send, received)
+        coEvery { conversations.getConversation("b") } returns ChatEntity("b", "Beta", createdAt = 11L)
+        send(offer.confirm(5))
+        assertEquals("false", received().single { it.type == "conversation_delete" }.string("success"))
+        verify(exactly = 0) { lifecycle.deleteLocal(any(), any(), any()) }
+        coVerify(exactly = 0) { peer.manage(any(), any(), any()) }
+    }
+
+    @Test
     fun localConfirmationDoesNotCarryOverToNewShare() = sync { send, received ->
         val offer = preview(send, received)
         binding = SyncRoot("root", "pair", "b")
@@ -303,11 +314,12 @@ class WebUiConversationMenuTest {
     private fun sync(
         block: suspend TestScope.(send: suspend (String) -> Unit, received: () -> List<JsonObject>) -> Unit,
     ) = runTest {
+        val coordinator = ConversationExecutionCoordinator()
         val sync = WebUiSync(
             peerSync = { peer },
             conversations = conversations,
             registry = registry,
-            executionCoordinator = ConversationExecutionCoordinator(),
+            executionCoordinator = coordinator,
             hydration = mockk(relaxed = true),
             customProviders = MutableStateFlow<List<CustomProviderConfig>>(emptyList()),
             display = MutableStateFlow(
@@ -320,7 +332,7 @@ class WebUiConversationMenuTest {
                     autoWrapCodeBlocks = false,
                 ),
             ),
-            openChatSession = { session },
+            openChatSession = { session.withProjection(it, conversations, registry, coordinator) },
             forkShare = mockk(relaxed = true),
             conversationLifecycle = lifecycle,
             generation = generation,

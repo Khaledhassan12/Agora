@@ -35,14 +35,6 @@ class DataExporter(
     private val skillManager: SkillManager,
 ) {
     companion object {
-        private const val SNAPSHOT_PREFIX = "agora-export-snapshot-"
-        private const val SNAPSHOT_SUFFIX = ".jsonl"
-        private const val STALE_SPOOL_AGE_MS = 60 * 60 * 1000L
-        private const val SNAPSHOT_CONVERSATION = "C"
-        private const val SNAPSHOT_RUN = "R"
-        private const val SNAPSHOT_MESSAGE = "M"
-        private const val SNAPSHOT_TASK = "T"
-        private const val SNAPSHOT_LOOP = "L"
         private const val MEDIA_BUFFER_BYTES = 256 * 1024
         private const val OUTPUT_BUFFER_BYTES = 256 * 1024
     }
@@ -155,7 +147,7 @@ class DataExporter(
         val settingsDigests: Map<String, String>,
     ) {
         fun delete() {
-            file.delete()
+            ExportSpoolFiles.release(file)
         }
     }
 
@@ -223,14 +215,6 @@ class DataExporter(
             rawMessage.contains("\"attachmentMeta\":") ||
             rawMessage.contains("toolImages")
 
-    /** Drops spools a killed export left behind; anything over an hour old is orphaned. */
-    private fun deleteStaleSpools() {
-        val cutoff = System.currentTimeMillis() - STALE_SPOOL_AGE_MS
-        context.cacheDir.listFiles { file -> file.isFile && file.name.startsWith(SNAPSHOT_PREFIX) &&
-            file.name.endsWith(SNAPSHOT_SUFFIX) && file.lastModified() < cutoff }
-            ?.forEach { runCatching { it.delete() } }
-    }
-
     private suspend fun captureConversationSnapshot(
         conversationSettings: Map<String, ConversationSettings>,
         baseline: NativeBackupV5Baseline?,
@@ -240,7 +224,7 @@ class DataExporter(
             val bytes = Json.encodeToString(value).toByteArray()
             java.security.MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         }
-        val spool = File.createTempFile(SNAPSHOT_PREFIX, SNAPSHOT_SUFFIX, context.cacheDir)
+        val spool = ExportSpoolFiles.create(context.cacheDir)
         val reused = mutableSetOf<String>()
         try {
             val index = ExportSpoolWriter(spool).use { writer ->
@@ -386,7 +370,7 @@ class DataExporter(
             }
             return ExportedSpool(spool, index, reused, digests)
         } catch (error: Throwable) {
-            spool.delete()
+            ExportSpoolFiles.release(spool)
             throw error
         }
     }
@@ -649,16 +633,15 @@ class DataExporter(
 
         var imagesExportedTotal = 0
         var missingResourceCount = 0
+        ExportSpoolFiles.prune(context.cacheDir)
         val baseline = if (ExportCategory.CONVERSATIONS in categories) {
-            NativeBackupV5Baseline.openOrNull(baselineFile)
+            NativeBackupV5Baseline.openOrNull(baselineFile) { ensureActive() }
         } else {
             null
         }
-        // A killed export leaves its JSONL spool in cacheDir; clear the orphaned ones first.
-        deleteStaleSpools()
         val conversationSpool = try {
             if (ExportCategory.CONVERSATIONS in categories) {
-                captureConversationSnapshot(settingsManager.conversationSettings.first(), baseline)
+                captureConversationSnapshot(settingsManager.conversations.values.first(), baseline)
             } else {
                 null
             }
@@ -676,8 +659,8 @@ class DataExporter(
             onProgress((completed.toFloat() / totalUnits).coerceAtMost(1f))
         }
         fun step() = advance()
-        onProgress(0f)
         try {
+            onProgress(0f)
             val rawOutput = context.contentResolver.openOutputStream(uri)
                 ?: throw IOException("Could not open the selected backup destination")
             rawOutput.use { raw ->
@@ -738,16 +721,26 @@ class DataExporter(
 
             // System Prompts
             if (ExportCategory.SYSTEM_PROMPTS in categories) {
-                val prompts = settingsManager.systemPrompts.first()
+                val prompts = settingsManager.systemPromptStore.systemPrompts.first()
                 zip.putArchiveEntry(ZipArchiveEntry(NativeBackupFormat.SYSTEM_PROMPTS_ENTRY))
                 Json.encodeToStream(prompts, zip)
                 zip.closeArchiveEntry()
                 step()
             }
 
+            // Structural and secret records share one model snapshot even if a device edit races export.
+            val includeSecrets = includeApiKeys && ExportCategory.API_KEYS in categories
+            val embeddingCatalog = if (includeSecrets && ExportCategory.SETTINGS in categories) {
+                settingsManager.search.embeddingCatalog.first()
+            } else null
+            val providers = if (includeSecrets && ExportCategory.SETTINGS in categories) {
+                settingsManager.providerCatalog.archive.capture()
+            } else null
+            val tools = if (providers != null) settingsManager.tools.archive.capture() else null
+            val speech = if (providers != null) SpeechBackup.capture(settingsManager) else null
             // Settings
             if (ExportCategory.SETTINGS in categories) {
-                val fontFile = settingsManager.customFontPath.first()
+                val fontFile = settingsManager.appearance.customFontPath.first()
                     .takeIf(String::isNotBlank)
                     ?.let(::File)
                     ?.takeIf(File::isFile)
@@ -759,6 +752,10 @@ class DataExporter(
                 val settings = PortableSettingsArchive.toJsonObject(
                     sm = settingsManager,
                     customFontIncluded = fontFile != null,
+                    embeddingCatalog = embeddingCatalog,
+                    providerSnapshot = providers?.settings,
+                    toolSettings = tools?.settings,
+                    speech = speech,
                 )
                 zip.putArchiveEntry(ZipArchiveEntry(NativeBackupFormat.SETTINGS_ENTRY))
                 Json.encodeToStream(settings, zip)
@@ -767,8 +764,10 @@ class DataExporter(
             }
 
             // API Keys (opt-in)
-            if (includeApiKeys && ExportCategory.API_KEYS in categories) {
-                val keys = NativeBackupSecretsPolicy.capture(settingsManager)
+            if (includeSecrets) {
+                val keys = NativeBackupSecretsPolicy.capture(
+                    settingsManager, embeddingCatalog?.models, providers?.credentials, tools, speech,
+                )
                 zip.putArchiveEntry(ZipArchiveEntry(NativeBackupFormat.SECRETS_ENTRY))
                 Json.encodeToStream(keys, zip)
                 zip.closeArchiveEntry()
@@ -788,8 +787,7 @@ class DataExporter(
                 totalConversations = conversationSpool?.index?.conversations?.size ?: 0,
             )
         } finally {
-            baseline?.close()
-            conversationSpool?.delete()
+            try { baseline?.close() } finally { conversationSpool?.delete() }
         }
     }
 }

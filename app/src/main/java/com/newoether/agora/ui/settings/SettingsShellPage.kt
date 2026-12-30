@@ -36,7 +36,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.newoether.agora.R
 import com.newoether.agora.data.ShellDeviceConfig
-import com.newoether.agora.data.repository.setSandboxMirror
 import com.newoether.agora.ui.components.AgoraDropdownMenu
 import com.newoether.agora.ui.components.AgoraDropdownMenuItem
 import com.newoether.agora.viewmodel.ChatViewModel
@@ -46,13 +45,13 @@ internal class ShellDeviceEditorRoute(val initial: ShellDeviceConfig, val isNew:
 
 @Composable
 fun SettingsShellPage(viewModel: ChatViewModel, onBack: () -> Unit) {
-    val shellEnabled by viewModel.settings.shellEnabled.collectAsState()
-    val shellConfirmEnabled by viewModel.settings.shellConfirmEnabled.collectAsState()
-    val shellDevices by viewModel.settings.shellDevices.collectAsState()
-    val sandboxEnabled by viewModel.settings.sandboxEnabled.collectAsState()
-    val sandboxSharedStorageEnabled by viewModel.settings.sandboxSharedStorageEnabled.collectAsState()
-    val sandboxMirror by viewModel.settings.sandboxMirror.collectAsState()
-    val showDocFab by viewModel.settings.showDocumentationFab.collectAsState()
+    val shellEnabled by viewModel.settings.tools.shellEnabled.state.collectAsState()
+    val shellConfirmEnabled by viewModel.settings.tools.shellConfirmEnabled.state.collectAsState()
+    val shellDevices by viewModel.settings.shell.devices.collectAsState()
+    val sandboxEnabled by viewModel.settings.tools.sandboxEnabled.state.collectAsState()
+    val sandboxSharedStorageEnabled by viewModel.settings.tools.sharedStorage.state.collectAsState()
+    val sandboxMirror by viewModel.settings.tools.mirror.state.collectAsState()
+    val showDocFab by viewModel.settings.application.showDocumentationFab.state.collectAsState()
     var editorRoute by remember { mutableStateOf<ShellDeviceEditorRoute?>(null) }
     var deleteTarget by remember { mutableStateOf<ShellDeviceConfig?>(null) }
     var showSandboxMgmt by remember { mutableStateOf(false) }
@@ -78,9 +77,9 @@ fun SettingsShellPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                         onBack = { showSandboxMgmt = false },
                         showDocFab = showDocFab,
                         sharedStorageEnabled = sandboxSharedStorageEnabled,
-                        onSharedStorageEnabledChange = viewModel.settings::setSandboxSharedStorageEnabled,
+                        onSharedStorageEnabledChange = viewModel.settings.tools.sharedStorage::set,
                         mirror = sandboxMirror,
-                        onMirrorChange = { viewModel.settings.setSandboxMirror(it) },
+                        onMirrorChange = { viewModel.settings.tools.mirror.set(it) },
                         onSnackbar = { viewModel.emitSnackbar(it) },
                     )
                 }
@@ -120,9 +119,9 @@ fun SettingsShellPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                                                 Icon(Icons.Rounded.Terminal, null, tint = MaterialTheme.colorScheme.primary)
                                             },
                                             trailingContent = {
-                                                Switch(shellEnabled, onCheckedChange = viewModel.settings::setShellEnabled)
+                                                Switch(shellEnabled, onCheckedChange = viewModel.settings.tools.shellEnabled::set)
                                             },
-                                            modifier = Modifier.clickable { viewModel.settings.setShellEnabled(!shellEnabled) },
+                                            modifier = Modifier.clickable { viewModel.settings.tools.shellEnabled.set(!shellEnabled) },
                                         )
                                     }
                                     if (shellEnabled) {
@@ -177,7 +176,7 @@ fun SettingsShellPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                                                         active = ownsDeviceList(),
                                                         onEnabledChange = { value ->
                                                             if (ownsDeviceList()) {
-                                                                viewModel.settings.setShellDeviceEnabled(device.id, value) {
+                                                                viewModel.settings.shell.setEnabled(device, value) {
                                                                     if (!it) viewModel.emitSnackbar(saveFailure)
                                                                 }
                                                             }
@@ -222,7 +221,9 @@ fun SettingsShellPage(viewModel: ChatViewModel, onBack: () -> Unit) {
                     TextButton(
                         onClick = {
                             if (pageActive && deleteTarget === target) {
-                                viewModel.settings.removeShellDevice(target.id)
+                                viewModel.settings.shell.remove(target) {
+                                    if (!it) viewModel.emitSnackbar(saveFailure)
+                                }
                                 deleteTarget = null
                             }
                         },
@@ -338,9 +339,9 @@ private fun SandboxSection(viewModel: ChatViewModel, sandboxEnabled: Boolean, on
                 supportingContent = { Text(stringResource(R.string.sandbox_enable_desc)) },
                 leadingContent = { Icon(Icons.Rounded.Terminal, null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = {
-                    Switch(checked = sandboxEnabled, onCheckedChange = viewModel.settings::setSandboxEnabled)
+                    Switch(checked = sandboxEnabled, onCheckedChange = viewModel.settings.tools.sandboxEnabled::set)
                 },
-                modifier = Modifier.clickable { viewModel.settings.setSandboxEnabled(!sandboxEnabled) },
+                modifier = Modifier.clickable { viewModel.settings.tools.sandboxEnabled.set(!sandboxEnabled) },
             )
         }
         if (sandboxEnabled) {

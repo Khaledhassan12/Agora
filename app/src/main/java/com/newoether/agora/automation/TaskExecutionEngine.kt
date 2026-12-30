@@ -1,11 +1,13 @@
 package com.newoether.agora.automation
 
+import com.newoether.agora.viewmodel.withExecutionInputs
 import android.app.Application
 import android.content.Context
 import com.newoether.agora.api.local.LocalProvider
 import com.newoether.agora.data.MemoryManager
 import com.newoether.agora.data.SkillManager
 import com.newoether.agora.data.repository.ConversationRepository
+import com.newoether.agora.data.repository.TaskTitleTarget
 import com.newoether.agora.data.repository.SettingsRepository
 import com.newoether.agora.diagnostics.DeveloperDiagnostics
 import com.newoether.agora.model.ChatMessage
@@ -81,7 +83,7 @@ class TaskExecutionEngine(
     private val automationWakeLockOwner: AutomationWakeLockOwner =
         AutomationWakeLockOwner(appContext),
     private val pauseConversationLoop: suspend (String) -> Unit = {},
-    private val additionalTools: () -> List<com.newoether.agora.tool.ToolProvider> = { emptyList() },
+    private val additionalTools: () -> List<com.newoether.agora.tool.ScopedToolProvider<*>> = { emptyList() },
     private val phoneReady: suspend (String) -> Boolean = { false },
 ) {
     sealed interface Result {
@@ -179,8 +181,8 @@ class TaskExecutionEngine(
      * Task-only post-processing. Loop runs share this engine but never call this method, so a
      * conversation loop cannot repeatedly retitle itself after every cycle.
      */
-    suspend fun updateTaskExecutionTitle(conversationId: String, response: String) {
-        titleGenerator.updateTaskTitle(conversationId, response)
+    suspend fun updateTaskExecutionTitle(target: TaskTitleTarget, response: String) {
+        titleGenerator.updateTaskTitle(target, response)
     }
 
     private val generationManager by lazy { GenerationManager(
@@ -194,7 +196,7 @@ class TaskExecutionEngine(
         // interaction bar, or as a notification while that screen is not showing.
         additionalToolProviders = listOf(mcpToolProvider, AskUserToolProvider(askUser)) + additionalTools(),
         notificationOptions = { settings.notifications.options.value },
-        customProviders = { settings.customProviders.value },
+        customProviders = { settings.providers.customProviders.value },
         generatingConversationIds = {
             generationRegistry.activeConversationIds.value + executionCoordinator.activeAutomationConversationIds.value
         },
@@ -254,10 +256,10 @@ class TaskExecutionEngine(
         precondition: suspend () -> Boolean = { true },
         requestKind: String = "loop",
         source: MessageSource? = null,
-        contextOverride: com.newoether.agora.viewmodel.GenerationContext? = null,
+        contextOverride: com.newoether.agora.viewmodel.ChildAdmission? = null,
     ): Result = executionCoordinator.withGenerationAdmission(conversationId) {
         settings.awaitInitialLoad()
-        automationWakeLockOwner.whileHeld(settings.automationWakeLockEnabled.value) {
+        automationWakeLockOwner.whileHeld(settings.automation.automationWakeLockEnabled.state.value) {
             com.newoether.agora.service.NotificationOrigins.during(conversationId, requestKind) {
                 runOnceLocked(
                     conversationId = conversationId,
@@ -283,7 +285,7 @@ class TaskExecutionEngine(
         precondition: suspend () -> Boolean,
         requestKind: String,
         source: MessageSource?,
-        contextOverride: com.newoether.agora.viewmodel.GenerationContext?,
+        contextOverride: com.newoether.agora.viewmodel.ChildAdmission?,
     ): Result {
         require(requestKind.isNotBlank())
         settings.awaitInitialLoad()
@@ -293,7 +295,7 @@ class TaskExecutionEngine(
             ?: return Result.Failure("Conversation not found: $conversationId")
         val effectiveModelId = modelId?.takeIf { it.isNotBlank() }
             ?: conversation.modelId?.takeIf { it.isNotBlank() }
-            ?: settings.selectedModel.value
+            ?: settings.models.selected.value
 
         // If the conversation is open in the foreground, delegate the send to the regular
         // controller path so the loop cycle gets bubble animation, scroll, and haptics.
@@ -337,10 +339,9 @@ class TaskExecutionEngine(
         var finalModelMessageId = modelMessageId
 
         return try {
-            val providerName = providerRegistry.providerForModel(effectiveModelId)
-            val activeKey = settings.awaitActiveKey(providerName)?.takeIf { it.isNotBlank() }
-                ?: settings.resolveActiveKey(providerName) ?: ""
-            if (!providerRegistry.isConfigured(providerName, activeKey)) {
+            val directory = providerRegistry.capture()
+            val providerName = directory.providerForModel(effectiveModelId)
+            if (!directory.isConfigured(providerName)) {
                 return Result.Failure("Provider not configured: $providerName")
             }
 
@@ -355,6 +356,7 @@ class TaskExecutionEngine(
                 appContext = appContext,
             )
             val captured = builder.captureAdmissionSnapshot(
+                taskProviders = directory,
                 conversationId = conversationId,
                 runId = runId,
                 modelId = effectiveModelId,
@@ -367,25 +369,15 @@ class TaskExecutionEngine(
                     )
                 },
             )
-            val taskContext = (contextOverride ?: captured.context).copy(
-                conversationId = conversationId,
-                toolEffectIdentity = null,
-                todoEnabled = (contextOverride?.todoEnabled ?: true) && captured.context.todoEnabled,
-                goalEnabled = (contextOverride?.goalEnabled ?: true) && captured.context.goalEnabled,
-                planAfterCompact = (contextOverride?.planAfterCompact ?: true) && captured.context.planAfterCompact,
-                plan = captured.context.plan,
-                subagentToolsEnabled = captured.context.subagentToolsEnabled && contextOverride == null,
-                accessPastConversations = captured.context.accessPastConversations && contextOverride == null,
-                // Subagents retain the parent's admitted tools except recursive delegation/history.
-                automationToolsEnabled = contextOverride?.automationToolsEnabled ?: false,
-                foregroundServiceManagedExternally = foregroundServiceManagedExternally,
-            )
-            val generationSnapshot = captured.copy(
-                context = taskContext,
-                automaticCompact = captured.automaticCompact.copy(
-                    generationContext = taskContext,
-                ),
-            )
+            val generationSnapshot = if (contextOverride != null) {
+                contextOverride.applyTo(captured, foregroundServiceManagedExternally)
+            } else {
+                captured.withExecutionInputs(
+                    captured.context.copy(automationToolsEnabled = false),
+                    captured.transcription,
+                    foregroundServiceManagedExternally,
+                )
+            }
             val fixedTokenCost = generationManager.fixedContextTokenCost(
                 generationSnapshot.config,
                 generationSnapshot.context,
@@ -546,6 +538,8 @@ class TaskExecutionEngine(
                 ownerToken = uiToken,
                 config = generationSnapshot.config,
                 ctx = generationSnapshot.context,
+                imageTranscription = generationSnapshot.transcription,
+                managedExternally = generationSnapshot.managedExternally,
                 providerInstances = generationSnapshot.providerInstances,
                 generationJob = currentCoroutineContext()[Job],
                 callbacks = baseCallbacks.copy(

@@ -276,7 +276,9 @@ internal fun ChatSystemPromptDialog(
     val pendingPrompt by viewModel.pendingSystemPromptId.collectAsState()
 
     SystemPromptPickerDialog(
-        settings = viewModel.settings,
+        prompts = viewModel.settings.prompts,
+        showDocFab = viewModel.settings.application.showDocumentationFab.state.collectAsState().value,
+        onFailure = { viewModel.emitSnackbar(it) },
         initialSelectedId = if (isNewChatMode) pendingPrompt else currentConversation?.systemPromptId,
         selectionKey = listOf(isNewChatMode, currentConversationId, pendingPrompt, currentConversation?.systemPromptId),
         onSave = { selectedPromptId ->
@@ -308,11 +310,11 @@ internal fun ChatAdvancedSettingsDialog(
     val conversationSettings by viewModel.settings.conversationSettings.collectAsState()
     val pendingConversationSettings by viewModel.pendingConversationSettings.collectAsState()
     val defaultContext = viewModel.settings.modelContextDefault(selectedModel)
-    val defaultTemperature by viewModel.settings.defaultTemperature.collectAsState()
-    val defaultMaxTokens by viewModel.settings.defaultMaxTokens.collectAsState()
-    val defaultTopP by viewModel.settings.defaultTopP.collectAsState()
-    val defaultFrequencyPenalty by viewModel.settings.defaultFrequencyPenalty.collectAsState()
-    val defaultPresencePenalty by viewModel.settings.defaultPresencePenalty.collectAsState()
+    val defaultTemperature by viewModel.settings.generation.defaultTemperature.state.collectAsState()
+    val defaultMaxTokens by viewModel.settings.generation.defaultMaxTokens.state.collectAsState()
+    val defaultTopP by viewModel.settings.generation.defaultTopP.state.collectAsState()
+    val defaultFrequencyPenalty by viewModel.settings.generation.defaultFrequencyPenalty.state.collectAsState()
+    val defaultPresencePenalty by viewModel.settings.generation.defaultPresencePenalty.state.collectAsState()
 
     val currentId = conversationSettingsOwnerId(isNewChatMode, currentConversationId)
     val overrides = if (isNewChatMode) {
@@ -333,7 +335,7 @@ internal fun ChatAdvancedSettingsDialog(
         globalDefaults = defaults,
         onSave = { settings ->
             if (validGenerationParameters(settings)) {
-                viewModel.updateConversationSettings(currentId) { it.withGenerationParameters(settings) }
+                viewModel.updateConversationSetting(currentId) { it.withGenerationParameters(settings) }
                 onDismiss()
             }
         },

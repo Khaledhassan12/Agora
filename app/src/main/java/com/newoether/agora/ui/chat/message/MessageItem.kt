@@ -191,7 +191,8 @@ internal fun MessageItem(
             compactOnly = message.isContextCompact(),
         )
     }
-    var showCompactDetail by remember(message.id) { mutableStateOf(false) }
+    val desktopDetails = readOnlyActions && permissions?.agoraDesktop == true
+    var showCompactDetail by remember(conversationId, message.id, desktopDetails) { mutableStateOf(false) }
     val haptics = LocalAgoraHaptics.current
     val motionPolicy = LocalAgoraMotionPolicy.current
     val compactPresentation = contextCompactPillPresentation(message.status)
@@ -387,11 +388,15 @@ internal fun MessageItem(
                             .then(contextAlpha),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val showDetails = !selectionMode && (!readOnlyActions || desktopDetails)
+                        val enabled = compactActionsEnabled && !compactInProgress && permissions?.pending != true
                         ContextCompactPill(
                             presentation = compactPresentation,
-                            actionsEnabled = compactActionsEnabled && !compactInProgress,
-                            showMenu = !readOnlyActions,
-                            onClick = if (readOnlyActions) null else ({ showCompactDetail = true }),
+                            actionsEnabled = enabled && permissions?.regenerate != false,
+                            deleteEnabled = enabled && permissions?.delete != false,
+                            actionRevision = permissions?.revision,
+                            showDetails = showDetails,
+                            onClick = if (showDetails) ({ showCompactDetail = true }) else null,
                             onRecompact = { onRecompact(message.id) },
                             onDelete = onShowDelete,
                         )
@@ -533,9 +538,14 @@ internal fun MessageItem(
             markdownRenderContext = thoughtMarkdownRenderContext,
             onMediaClick = onMediaClick,
             titleOverride = stringResource(com.newoether.agora.R.string.context_compact),
-            directMarkdownContent = compactDetailText,
+            directMarkdownContent = if (desktopDetails && !compactInProgress && compactDetailText.isBlank())
+                stringResource(when (compactPresentation) {
+                    ContextCompactPillPresentation.STOPPED -> R.string.context_compact_stopped
+                    ContextCompactPillPresentation.ERROR -> R.string.context_compact_failed
+                    else -> R.string.remote_compact_detail_unavailable
+                }) else compactDetailText,
             emptyStreamingText = stringResource(R.string.context_compact_streaming),
-            errorText = detailErrorText,
+            errorText = detailErrorText.takeUnless { desktopDetails },
             handleBackInternally = true,
             onDismiss = { showCompactDetail = false },
         )
@@ -546,20 +556,22 @@ internal fun MessageItem(
 @Composable
 internal fun ContextCompactPill(
     presentation: ContextCompactPillPresentation,
-    showMenu: Boolean = true,
+    showDetails: Boolean = true,
     actionsEnabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     onRecompact: () -> Unit = {},
     onDelete: () -> Unit = {},
+    deleteEnabled: Boolean = actionsEnabled,
+    actionRevision: String? = null,
 ) {
-    var actionsExpanded by remember { mutableStateOf(false) }
+    var actionsExpanded by remember(showDetails, actionRevision) { mutableStateOf(false) }
     val motionPolicy = LocalAgoraMotionPolicy.current
     val pillShape = RoundedCornerShape(100.dp)
     val sideSlot = 32.dp
-    // Read-only Remote compacts share the native 240 ms failure transition.
-    // Keep the local, actionable compact's distinct stopped state and menu.
+    // Desktop shares the native stopped state. Other adapters keep their
+    // read-only failed presentation without exposing local actions.
     val presentationTransition = updateTransition(
-        targetState = if (!showMenu && presentation == ContextCompactPillPresentation.STOPPED)
+        targetState = if (!showDetails && presentation == ContextCompactPillPresentation.STOPPED)
             ContextCompactPillPresentation.ERROR else presentation,
         label = "compactPillPresentation",
     )
@@ -594,7 +606,7 @@ internal fun ContextCompactPill(
         }
     }
     val destructiveActionTint = MaterialTheme.colorScheme.error.copy(
-        alpha = if (actionsEnabled) 1f else 0.38f,
+        alpha = if (deleteEnabled) 1f else 0.38f,
     )
     val presentationCrossfadeSpec = tween<Float>(durationMillis = 240)
     Surface(
@@ -667,7 +679,7 @@ internal fun ContextCompactPill(
                 Text(
                     when (renderedPresentation) {
                         ContextCompactPillPresentation.ERROR ->
-                            stringResource(if (showMenu) R.string.context_compact_error else R.string.context_compact_failed)
+                            stringResource(if (showDetails) R.string.context_compact_error else R.string.context_compact_failed)
                         ContextCompactPillPresentation.STOPPED ->
                             stringResource(R.string.context_compact_stopped)
                         ContextCompactPillPresentation.IN_PROGRESS ->
@@ -679,14 +691,14 @@ internal fun ContextCompactPill(
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
-            if (showMenu) Box {
+            if (showDetails) Box {
                 IconButton(
                     onClick = { actionsExpanded = true },
                     modifier = Modifier.size(sideSlot),
                 ) {
                     Icon(
                         imageVector = androidx.compose.material.icons.Icons.Rounded.MoreVert,
-                        contentDescription = stringResource(com.newoether.agora.R.string.more),
+                        contentDescription = stringResource(R.string.more),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -728,7 +740,7 @@ internal fun ContextCompactPill(
                                 tint = destructiveActionTint,
                             )
                         },
-                        enabled = actionsEnabled,
+                        enabled = deleteEnabled,
                         onClick = {
                             actionsExpanded = false
                             onDelete()

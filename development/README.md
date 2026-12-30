@@ -162,11 +162,14 @@ apply across those build boundaries.
 | External agent devices, existing sessions, independent Remote transport and shared chat presentation | [remote-sessions.md](remote-sessions.md) |
 | Conch/Filo encrypted network requests and client read limits | [encrypted-agent-transport.md](encrypted-agent-transport.md) |
 | Message generation, Run lifecycle, queue, tools, Compact, Regenerate, message actions/status, or Provider context | [message-generation.md](message-generation.md) |
+| Tool input lifetimes, queued grants and semantic search | [Generation tool inputs](generation-tool-inputs.md) |
+| Alarm delivery, task edits, worker cancellation and import exclusion | [Scheduled work](message-generation.md#scheduled-work-and-restore) |
 | Automatic model context lookup, conversation budgets and model-window editing | [model-context.md](model-context.md) |
 | Native and browser sandboxed HTML code-fence previews, static resource capabilities and transparent template guidance | [interactive-html.md](interactive-html.md) |
 | Shared streaming Markdown, timeline/detail rendering, selection, media loading, and generation motion | [streaming-markdown.md](streaming-markdown.md) |
 | Provider-hosted output, OpenAI-compatible request controls, thinking, service tier, and hosted tools | [provider-output.md](provider-output.md) |
 | Embedded llama.cpp FIFO admission, Chat/Embedding residency, identity switching, Stop, or idle offload | [local-model-runtime.md](local-model-runtime.md) |
+| Speech, playback, screen capture, Shell approvals, durable jobs and sandbox capability boundaries | [platform-resources.md](platform-resources.md) |
 | Provider structured citations, citation persistence, marker cleanup, answer/source projection, citation copy/search/import/export, or citation accessibility | [citations.md](citations.md) |
 | Embedding-cache reads, semantic conversation search, RAG ranking, or search eligibility | [semantic-search.md](semantic-search.md) |
 | Generic Web Search providers/settings/tool execution or native provider-hosted web search | [web-search.md](web-search.md) |
@@ -187,6 +190,69 @@ Documents under [`baselines/`](baselines/) are explicitly historical and non-aut
 preserve migration or audit evidence only and never override the module contracts in this registry.
 
 ## 8. Development completion gate
+
+Run the build workflow suites and `node --test app/src/test/webui/*.test.mjs` for browser
+changes. Separately run each `app/src/test/webui/*.browser.mjs` file with Node, installed
+Playwright and headless Chrome. If Playwright lives outside this checkout, point
+`AGORA_PLAYWRIGHT_PACKAGE` at the package.json of the project that provides it. The tests
+fulfill synthetic requests from local assets. Record browser results separately from Node
+unit tests and device acceptance.
+
+On Windows use a short, writable local temporary directory for the test worker,
+with TEMP, TMP and the JVM java.io.tmpdir pointing to the same canonical path. This avoids
+short-name aliases and deeply nested SQLite sandbox paths. No device data is needed.
+
+After Gradle has populated the local dependency cache, run `./development/verify-architecture.ps1`
+with JDK 21. It parses the selected Kotlin classes with the project compiler, comparing
+non-private, non-protected direct functions and properties, primary constructor inputs
+and syntactic launch calls (including nested bodies) against reviewed limits. Synthetic
+members, extensions in other files and indirect launches require separate review. Reduce
+limits when a feature store assumes ownership. A new settings key should use its feature
+store and explicit persistence completion semantics. Keep backup preference writes and
+schedule changes on AutoBackupSettings. A screen needing just a count should use the
+visible-count projection, never the export query.
+
+The scheduler, worker and task repository limits apply to two different entry
+points. The [application container](../app/src/main/java/com/newoether/agora/di/AppContainer.kt)
+supplies the maintenance callback for conversation writes. The native import
+owner supplies the same operation for graph import. Both enqueue through their
+Android context. Semantic metadata uses the WorkManager selected by its caller.
+Keep the data layer testable with an explicit maintenance callback.
+
+### Settings ownership
+
+`SettingsManager` assembles durable stores. Read and change a complete record in its
+own preferences transaction. Preserve all unknown fields and related keys within
+the record's documented scope. Share a snapshot for related structural values and
+credentials during [backup and restore](import-export.md). Use a dedicated comparison
+when a form survives a network request, service switch or archive restore.
+
+`SettingsRepository` assembles the published settings for application consumers.
+Workers call `awaitInitialLoad()` before using eager defaults. Each owner registers
+its initial signal during construction and publishes the value before signaling.
+`EditableSetting` writes simple values in gesture order. Use `SettingWrites` per
+record for partial edits, retaining a completion result when the UI needs it.
+The store remains the publication source. Never expose the manager, publication
+barrier or coroutine scope to page code. Read the selected model, protocol and
+permissions at [generation admission](message-generation.md).
+
+Preserve gesture order at the application boundary. Use `EditableSetting`
+for independent Plan toggles and `SettingWrites` for the notification
+collection. The language selector updates its cold-start mirror immediately.
+Only the current mirrored choice may persist or offer an activity restart.
+The restart action rechecks both its activity and language. An earlier
+queued choice cannot replace a later import or reset.
+
+| Consumer | Responsibility |
+|---|---|
+| Attachments | `AttachmentSettings` separates routing from encoding writes. |
+| Appearance | `AppearanceSettings` owns message navigation and sidebar width. `FontScaleSettings` orders the three font controls. |
+| Tools | `ToolsPreferences` composes shell, MCP and archive stores. Shared storage stays disabled on Play without modifying inherited data. |
+| Providers | `ProviderSettings` publishes connections, certificates and metadata. The trust toggle stays a cold flow. |
+| Generation | `GenerationSettings` applies retry gestures to the latest committed selection. |
+| Search | [Web Search](web-search.md) separates dedicated keys from the allowed provider key. The credentials editor is cold. |
+| Speech | [Speech profile edits](platform-resources.md#speech-profile-edits) validate the profile and credential source before commit. |
+
 
 The 2026-09-11 owner requirement prohibits TypeScript in Agora, Filo and Conch.
 Agora remains Kotlin; Filo moves fully to Go with no Node.js runtime dependency.

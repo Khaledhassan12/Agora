@@ -11,10 +11,7 @@ import com.newoether.agora.MainActivity
 import com.newoether.agora.R
 import com.newoether.agora.util.DebugLog
 import androidx.core.app.NotificationCompat
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,13 +29,11 @@ class AutoBackupManager(
     private val skillManager: SkillManager,
 ) {
     companion object {
-        /** Cross-instance Mutex — ensures Worker and ChatViewModel instances don't race. */
+        /** Startup and periodic workers must recheck eligibility under the same lock. */
         private val backupMutex = Mutex()
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "auto_backup"
     }
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // ── Public API ────────────────────────────────────────────
 
@@ -59,12 +54,19 @@ class AutoBackupManager(
         val now = System.currentTimeMillis()
         if (!config.due(now)) return BackupResult.NOT_DUE
         val backup = performBackup(config) ?: return BackupResult.FAILED
-        runCatching { settingsManager.saveLastBackupTimestamp(now) }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        try {
+            settingsManager.backupPreferenceStore.saveLastBackupTimestamp(now)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // The file is already published. Preserve previous backups until a recorded success.
+            DebugLog.e("AutoBackup", "Could not record the completed backup", error)
+            return BackupResult.FAILED
+        }
         if (backup.export.missingResourceCount > 0) {
             sendMissingResourceNotification(backup.export.missingResourceCount)
         } else {
-            withContext(Dispatchers.IO) { cleanupOldBackups(backup.target, config) }
+            withContext(Dispatchers.IO) { cleanupOldBackups(backup, config) }
         }
         BackupResult.SUCCESS
     }
@@ -73,15 +75,12 @@ class AutoBackupManager(
     suspend fun isBackupDue(): Boolean =
         settingsManager.backupPreferenceStore.snapshot().due(System.currentTimeMillis())
 
-    fun destroy() {
-        scope.cancel()
-    }
-
     // ── Private ───────────────────────────────────────────────
 
     private data class BackupOutcome(
         val export: DataExporter.ExportResult,
         val target: AutoBackupTarget,
+        val filename: String,
     )
 
     private suspend fun performBackup(config: BackupSettingsSnapshot): BackupOutcome? =
@@ -160,7 +159,7 @@ class AutoBackupManager(
                 "(candidate=${baseline != null}, accepted=${export.baselineAccepted}, " +
                 "reused=${export.reusedConversations}/${export.totalConversations})",
         )
-        return BackupOutcome(export, target)
+        return BackupOutcome(export, target, filename)
     }
 
     private fun resolveBackupTarget(stored: String): AutoBackupTarget? {
@@ -196,24 +195,13 @@ class AutoBackupManager(
         )
     }
 
-    private fun cleanupOldBackups(target: AutoBackupTarget, config: BackupSettingsSnapshot) {
-        if (!config.deleteEnabled || config.deletePeriodHours <= config.periodHours) return
-        val entries = runCatching { target.entries() }.getOrElse { error ->
+    private fun cleanupOldBackups(backup: BackupOutcome, config: BackupSettingsSnapshot) {
+        if (!config.deleteEnabled || config.maxCount <= 0) return
+        val entries = runCatching { backup.target.entries() }.getOrElse { error ->
             DebugLog.e("AutoBackup", "Failed to list backups for cleanup", error)
             return
         }
-
-        entries.filter { isTemporaryBackupName(it.name) && it.lastModified != null }.forEach(target::delete)
-        val cutoffTime = System.currentTimeMillis() - config.deletePeriodHours * 3600_000L
-
-        // One backup always survives: an expired retention window must never empty the directory.
-        val kept = newestCompleteBackup(entries)?.name
-
-        // Providers may withhold the modified time; such files are kept rather than guessed at.
-        entries.filter { isCompleteBackupName(it.name) }
-            .filter { it.name != kept }
-            .filter { entry -> entry.lastModified != null && entry.lastModified < cutoffTime }
-            .forEach(target::delete)
+        backupCleanupCandidates(entries, backup.filename, config.maxCount).forEach(backup.target::delete)
     }
 
     private fun sendFailureNotification(message: String) {

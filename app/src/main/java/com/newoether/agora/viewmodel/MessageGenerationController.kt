@@ -324,7 +324,7 @@ internal class MessageGenerationController(
         if (newText.isBlank()) return false
         val genId = conversationId ?: return false
         val state = registry.getOrCreate(genId)
-        requestBuilder.awaitProviderKey(modelId, origin::showSnackbar) ?: return false
+        requestBuilder.awaitConfiguredProvider(modelId, origin::showSnackbar) ?: return false
         return editService.edit(
             ConversationEditRequest(
                 conversationId = genId,
@@ -501,10 +501,10 @@ internal class MessageGenerationController(
         val state = registry.getOrCreate(genId)
         if (admissionSnapshot == null) {
             val report: (String) -> Unit = { message -> origin?.showSnackbar(message) ?: onSnackbar(message) }
-            val providerName = requestBuilder.awaitProviderKey(modelId, report)?.providerName ?: return null
+            val providerName = requestBuilder.awaitConfiguredProvider(modelId, report) ?: return null
             if (providerName == Constants.PROVIDER_LOCAL) {
                 val localModelId = modelId.substringAfter("${Constants.PROVIDER_LOCAL}:")
-                val config = settings.localChatModels.value.find { it.modelId == localModelId }
+                val config = settings.localModels.models.value.find { it.modelId == localModelId }
                 if (config == null || !java.io.File(config.localFilePath).exists()) {
                     report(application.getString(R.string.local_model_not_found))
                     return null
@@ -545,7 +545,8 @@ internal class MessageGenerationController(
                         proposedRunId = proposedRunId,
                         effectId = sendEffectId,
                         directOnly = directOnly,
-                        hasPendingGuidance = pendingQueue.isNotEmpty(),
+                        hasPendingGuidance = if (directOnly) state.hasPendingOrClaimedGuidance()
+                            else pendingQueue.isNotEmpty(),
                     )
                     check(transition.accepted)
                     when (val effect = transition.effects.single()) {
@@ -683,7 +684,9 @@ internal class MessageGenerationController(
     ): AutomationSendOutcome {
         var generationJob: kotlinx.coroutines.Job? = null
         var createdModelMessageId: String? = null
+        val runId = UUID.randomUUID().toString()
         val acceptance = sendInto(
+            proposedRunId = runId,
             genId = genId,
             wasNewChat = false,
             newConversation = null,
@@ -717,7 +720,7 @@ internal class MessageGenerationController(
             throw e
         }
         val modelMessageId = createdModelMessageId ?: return AutomationSendOutcome.SlotBusy
-        return AutomationSendOutcome.Delivered(modelMessageId)
+        return AutomationSendOutcome.Delivered(modelMessageId, runId)
     }
 
     private fun scheduleAutomaticCompactContinuation(

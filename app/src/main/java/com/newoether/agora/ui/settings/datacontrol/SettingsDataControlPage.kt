@@ -97,14 +97,6 @@ private fun DataControlRootPage(viewModel: ChatViewModel, onBack: () -> Unit, on
     var gptSelectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingExternalReplace by remember { mutableStateOf<Pair<Boolean, Set<String>>?>(null) }
 
-    // Auto Backup
-    val autoBackupEnabled by viewModel.settings.autoBackupEnabled.collectAsState()
-    val autoBackupPeriodHours by viewModel.settings.autoBackupPeriodHours.collectAsState()
-    val autoBackupCategories by viewModel.settings.autoBackupCategories.collectAsState()
-    val autoBackupDirectory by viewModel.settings.autoBackupDirectory.collectAsState()
-    val autoDeleteEnabled by viewModel.settings.autoDeleteEnabled.collectAsState()
-    val autoDeletePeriodHours by viewModel.settings.autoDeletePeriodHours.collectAsState()
-
     val isExporting = exportProgress != null
     val isImporting = importProgress != null
 
@@ -183,7 +175,7 @@ private fun DataControlRootPage(viewModel: ChatViewModel, onBack: () -> Unit, on
     }
     val isThirdPartyImporting = isClaudeImporting || isGptImporting
 
-    val showDocFab by viewModel.settings.showDocumentationFab.collectAsState()
+    val showDocFab by viewModel.settings.application.showDocumentationFab.state.collectAsState()
     Box(modifier = Modifier.fillMaxSize()) {
         CollapsingSettingsScaffold(
             title = stringResource(R.string.settings_data_control),

@@ -1,5 +1,6 @@
 package com.newoether.agora.ui.remote
 
+import com.newoether.agora.model.MessageSegment
 import com.newoether.agora.ui.chat.message.LocalRemotePlayback
 import com.newoether.agora.ui.chat.message.MarkdownAudioOverlayHost
 import com.newoether.agora.ui.chat.message.rememberRemotePlayback
@@ -81,14 +82,14 @@ internal fun RemoteConversation(
     val motion = LocalAgoraMotionPolicy.current
     val haptics = LocalAgoraHaptics.current
     val chatWindow = androidx.compose.ui.platform.LocalWindowInfo.current
-    val blur by settings.blurEffectsEnabled.collectAsState(initial = false)
-    val amoled by settings.amoledEnabled.collectAsState(initial = false)
-    val inlineMath by settings.parseInlineDollarMath.collectAsState(initial = false)
-    val stickToBottom by settings.stickToBottom.collectAsState(initial = true)
-    val autoWrapCodeBlocks by settings.autoWrapCodeBlocks.collectAsState(initial = true)
-    val toolCallDisplayMode by settings.toolCallDisplayMode.collectAsState()
-    val thinkingSegmentDisplayMode by settings.thinkingSegmentDisplayMode.collectAsState()
-    val autoExpandActiveGroup by settings.autoExpandActiveGroup.collectAsState()
+    val blur by settings.appearance.blurEffectsEnabled.state.collectAsState(initial = false)
+    val amoled by settings.appearance.amoledEnabled.state.collectAsState(initial = false)
+    val inlineMath by settings.appearance.parseInlineDollarMath.state.collectAsState(initial = false)
+    val stickToBottom by settings.appearance.stickToBottom.state.collectAsState(initial = true)
+    val autoWrapCodeBlocks by settings.appearance.autoWrapCodeBlocks.state.collectAsState(initial = true)
+    val toolCallDisplayMode by settings.appearance.toolCallDisplayMode.state.collectAsState()
+    val thinkingSegmentDisplayMode by settings.appearance.thinkingSegmentDisplayMode.state.collectAsState()
+    val autoExpandActiveGroup by settings.appearance.autoExpandActiveGroup.state.collectAsState()
     var expanded by remember(owner) { mutableStateOf(false) }
     BackHandler(active && expanded) { expanded = false }
     val spacer = rememberComposerSpacerAnimation(expanded, motion.allowSpatialTransitions, with(density) { 44.dp.toPx() })
@@ -134,10 +135,7 @@ internal fun RemoteConversation(
     val uncovered = active && chatWindow.isWindowFocused && activeMenu == null && !showPermissions && !panels.visible
     val visibleHaptics by rememberUpdatedState(haptics.takeIf { uncovered })
     val draftEstimate = editor?.let { remoteComposerPreview(it, active, panels) }
-    val usage = (if (state.isDraft) draftEstimate else state.runtime)?.takeIf {
-        it.contextTokens != null && it.contextTokens >= 0 && it.contextWindow != null && it.contextWindow > 0
-    }
-    val breakdown = usage?.breakdown()
+    val usage = rememberRemoteContext(state, draftEstimate)
     LaunchedEffect(usage != null) {
         if (usage == null && activeMenu == "context") activeMenu = null
     }
@@ -156,15 +154,19 @@ internal fun RemoteConversation(
     }
     LaunchedEffect(owner, field) { snapshotFlow { field.text.toString() }.collect { vm.editDraft(owner, it) } }
     var clearedAttempt by remember(owner) {
-        mutableStateOf(attempt?.takeIf { it.delivery == RemoteDelivery.DELIVERED }?.clientId)
+        mutableStateOf(attempt?.takeIf { it.releasesComposer }?.clientId)
     }
     var shownBusyAttempt by remember(owner) { mutableStateOf(clearedAttempt) }
-    val acceptedPendingClear = attempt?.delivery == RemoteDelivery.DELIVERED && clearedAttempt != attempt.clientId
-    val submitting = attempt?.delivery in setOf(RemoteDelivery.SUBMITTING, RemoteDelivery.ACCEPTED) || acceptedPendingClear
-    LaunchedEffect(attempt, shownBusyAttempt) {
-        if (attempt?.delivery == RemoteDelivery.DELIVERED && clearedAttempt != attempt.clientId && shownBusyAttempt == attempt.clientId) {
+    // A fast receipt can beat the Busy icon animation. Finish the animation independently
+    // so the composer clears on the same publication as the user row and its scroll.
+    val awaitingBusyFrame = attempt?.delivery == RemoteDelivery.DELIVERED && shownBusyAttempt != attempt.clientId
+    val submitting = attempt?.delivery in setOf(RemoteDelivery.SUBMITTING, RemoteDelivery.ACCEPTED) || awaitingBusyFrame
+    LaunchedEffect(owner, attempt) {
+        if (attempt?.releasesComposer == true && clearedAttempt != attempt.clientId) {
+            // Queue ownership ends Busy immediately. A later history row must not restart it.
+            if (attempt.delivery == RemoteDelivery.QUEUED) shownBusyAttempt = attempt.clientId
             clearedAttempt = attempt.clientId
-            if (state.drafts[owner].isNullOrEmpty() && field.text.toString() == attempt.text) {
+            if (!attempt.draftEdited && state.drafts[owner].isNullOrEmpty() && field.text.toString() == attempt.text) {
                 field.edit { replace(0, length, "") }
             }
             expanded = false
@@ -178,24 +180,27 @@ internal fun RemoteConversation(
         { id, revision -> vm.loadToolImage(payloadOwner, id, revision) }
     }
     val initialMessage = remember(vm, payloadOwner) { { id: String -> vm.cachedMessage(payloadOwner, id) } }
-    val streaming = tail?.takeIf { it.isContextCompact() } ?: tail?.let { message ->
-        key(payloadOwner, message.id) {
+    val streaming = tail?.let { message ->
+        val marker = message.takeIf { it.isContextCompact() }
+        if (marker != null && state.messageGroups.lastOrNull { it.stub.id == marker.id }
+                ?.nodes?.singleOrNull()?.hasCompactDetail != true) marker
+        else key(payloadOwner, message.id) {
             // A suspended observer does not delete the body already shown during navigation.
             val flow = remember(observe, message.id) { observe(message.id).filterNotNull() }
             val payload by flow.collectAsState(initial = initialMessage(message.id))
-            payload
+            payload ?: marker
         }
     }
     val messageState = rememberUpdatedState(messages)
     val ime = WindowInsets.ime.getBottom(density)
     val scroll = rememberChatScrollCoordinator(owner, ime)
     val navigation = remember(owner) { MessageNavigation() }
-    val showRail by settings.messageNavigation.collectAsState()
+    val showRail by settings.appearance.messageNavigation.state.collectAsState()
     val historyOverscroll = rememberRemoteHistoryOverscroll(scroll.listState)
     val focusManager = LocalFocusManager.current
     val searchMessages: suspend (String, List<String>) -> List<com.newoether.agora.model.ChatMessage> =
         remember(owner, payloadOwner, state.hydrationRevision) { { _, ids -> vm.searchMessages(payloadOwner, ids) } }
-    val searchAllMessages = remember(owner, payloadOwner, vm, state.hydrationEnabled) {
+    val searchAllMessages = remember(owner, payloadOwner, vm, state.hydrationEnabled, state.hydrationRevision) {
         { query: String -> vm.searchHistory(query) }
     }
     val interaction = rememberConversationInteractionState(owner, messageState, scroll.listState, searchMessages,
@@ -399,12 +404,16 @@ internal fun RemoteConversation(
                         } ?: return@AnimatedContent
                         val search = frame.interaction
                         val historyModifier = if (state.isDraft || entering) exitingContent else Modifier
+                        val detailOwner = frame.payloadOwner
+                        val loadDetail = remember<suspend (MessageSegment) -> MessageSegment>(
+                            vm, detailOwner, state.accessOwner,
+                        ) { { segment -> vm.loadToolDetail(detailOwner, segment) } }
                         CompositionLocalProvider(com.newoether.agora.ui.chat.message.LocalToolImageLoader provides frame.loadToolImage,
                             LocalRemotePlayback provides playback,
                             com.newoether.agora.ui.chat.message.LocalRemoteFileLoader provides { file, dir, progress ->
                                 vm.files.load(frame.payloadOwner, file, dir, progress)
                             },
-                            com.newoether.agora.ui.chat.message.LocalToolDetailLoader provides { vm.loadToolDetail(frame.payloadOwner, it) }) {
+                            com.newoether.agora.ui.chat.message.LocalToolDetailLoader provides loadDetail) {
                             MessageList(messages = StableMessageList(frame.rows), allMessages = StableMessageList(frame.messages),
                                 authoritativeMessages = StableMessageList(frame.messages), conversationId = frame.owner,
                                 state = frame.scroll.listState, overscrollEffect = historyOverscroll, onMediaClick = onMediaClick,
@@ -510,7 +519,7 @@ internal fun RemoteConversation(
             if (vm.state.value.owner == owner) vm.send()
         }
         if (toolsOwner != null) {
-            val capsuleDisplayMode by settings.subagentCapsuleDisplayMode.collectAsState()
+            val capsuleDisplayMode by settings.appearance.subagentCapsuleDisplayMode.state.collectAsState()
             RemoteConversationTools(
                 state, vm, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight)
                     .then(if (active) Modifier else exitingContent),
@@ -530,8 +539,17 @@ internal fun RemoteConversation(
                     inputModifier = pasteModifier,
                     statusContent = {
                         key(owner) {
-                            ComposerStatusColumn(state.queued, { it.id }) {
-                                QueuedMessageRow(text = it.text, attachmentCount = it.attachmentCount)
+                            val access = state.accessOwner?.takeIf(state::allowsQueueRemoval)
+                            val removableIds = remember(state.queued) { state.queued.removableQueueIds() }
+                            ComposerStatusColumn(state.queued, { it.id }) { queued ->
+                                val removable = access != null && queued.id in removableIds
+                                QueuedMessageRow(
+                                    text = queued.text,
+                                    attachmentCount = queued.attachmentCount,
+                                    onRemove = if (removable) ({ vm.removeQueued(access, queued.id) }) else null,
+                                    removeEnabled = active && !state.isStopping && !state.controlling &&
+                                        !state.controlPending && !state.settingsPending,
+                                )
                             }
                         }
                     },
@@ -612,13 +630,7 @@ internal fun RemoteConversation(
                                     }
                                 },
                             )
-                            if (usage != null) ComposerContextIndicator(
-                                estimatedTokens = usage.contextTokens, tokenBudget = usage.contextWindow,
-                                systemPromptTokens = breakdown?.systemTokens ?: 0,
-                                toolTokens = breakdown?.toolTokens ?: 0,
-                                compactEnabled = breakdown?.compactEnabled ?: true,
-                                compactThresholdPercent = breakdown?.compactThresholdPercent ?: 90,
-                                showBreakdown = breakdown != null,
+                            RemoteContextIndicator(state.accessOwner, usage,
                                 expanded = activeMenu == "context",
                                 onClick = {
                                     val now = System.currentTimeMillis()
@@ -694,7 +706,8 @@ internal fun RemoteConversation(
                             }
                         }
                         }) {
-                        val showStop = running && !stopping && field.text.isBlank() && attachments.isEmpty()
+                        val showStop = (running || state.queued.isNotEmpty()) && !stopping &&
+                            field.text.isBlank() && attachments.isEmpty()
                         if (voice?.active == true) ComposerSendButton(
                             isActionable = voice.phase == ComposerVoicePhase.RECORDING && voiceCanSend,
                             isBusy = voice.sendPending || submitting,
@@ -702,7 +715,7 @@ internal fun RemoteConversation(
                             voice.finishAndSend()
                         } else
                         ComposerSendButton(isActionable = active && !stopping && !state.controlling && !state.controlPending && (showStop || !state.settingsPending || state.canQueueBehindSettings) && !submitting &&
-                            (if (showStop) state.canStop else state.canSend && (field.text.isNotBlank() || attachments.isNotEmpty())),
+                            (if (showStop) running && state.canStop else state.canSend && (field.text.isNotBlank() || attachments.isNotEmpty())),
                             isBusy = submitting || stopping, showStop = showStop,
                             onBusyShown = { shownBusyAttempt = attempt?.clientId }) {
                             if (showStop) {

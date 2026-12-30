@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            if (language.needsReattach(applicationContext, settingsManager.appLanguage)) {
+            if (language.needsReattach(applicationContext, settingsManager.application.appLanguage)) {
                 startupReady = true
                 language.reattachAfterDraw(this@MainActivity)
                 return@launch
@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
                     val onboardingScope = rememberCoroutineScope()
 
                     LaunchedEffect(Unit) {
-                        showOnboarding = !settingsManager.onboardingCompleted.first()
+                        showOnboarding = !settingsManager.application.onboardingCompleted.first()
                     }
 
                     // Create ViewModel via the process-scoped DI container (owned by AgoraApplication),
@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
                             WelcomeScreen(
                                 onComplete = {
                                     onboardingScope.launch {
-                                        settingsManager.saveOnboardingCompleted(true)
+                                        settingsManager.application.saveOnboardingCompleted(true)
                                     }
                                     showOnboarding = false
                                 },
@@ -410,8 +410,8 @@ fun MainNavigation(
         // A rejected-only share has nothing to attach; the composer reports it in place.
         if (shareRequest?.hasContent == true) presentIngressConversation()
     }
-    val hapticsEnabled by viewModel.settings.hapticsEnabled.collectAsState()
-    val autoWrapCodeBlocks by viewModel.settings.autoWrapCodeBlocks.collectAsState()
+    val hapticsEnabled by viewModel.settings.appearance.hapticsEnabled.state.collectAsState()
+    val autoWrapCodeBlocks by viewModel.settings.appearance.autoWrapCodeBlocks.state.collectAsState()
     val pdfPages by viewModel.mediaPreview.pdfPages.collectAsState()
     val textPreviewOpen = viewModel.mediaPreview.fileContent.collectAsState().value != null
     val snackbarHostState = remember { SnackbarHostState() }
@@ -452,7 +452,7 @@ fun MainNavigation(
         snackbarVersionState = snackbarVersionState,
     )
 
-    val customProviders by viewModel.settings.customProviders.collectAsState()
+    val customProviders by viewModel.settings.providers.customProviders.collectAsState()
 
     // Sandbox outcomes are buffered by their manager and consumed in production order, but display
     // is interrupting: a newer outcome dismisses the one on screen instead of waiting it out.

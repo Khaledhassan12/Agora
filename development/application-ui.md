@@ -1652,8 +1652,8 @@ When the model has no effort choices, the entire Thinking menu row toggles in pl
 opening a sheet. Respect mandatory thinking and pending writes. Toggle-only models show On or
 Off. Preserve saved effort and budget choices. Models with effort choices keep the editor
 available even when thinking is off, with the switch as a separate action.
-The chat Thinking editor retains its Advanced entry and Budget switch. Unsupported model
-budgets remain visible but disabled, without changing saved choices or request capability policy.
+The chat Thinking editor shows Advanced and the Budget switch only when the selected
+model and provider support explicit thinking budgets. Preserve saved choices for other models.
 Both clients use the same nearest budget preset for the slider value label, keep the effective
 budget in the summary, commit only changed slider values on release, and keep the Thinking editor
 entry available while an unrelated command is pending. Pending commands still fence mutations.
@@ -1813,6 +1813,13 @@ Thinking/Tool/Transcription card. Retry, Stop and terminal states keep their can
 The browser selection owner keeps only the previous model/control/context presentation while a new
 selection loads. Its composer sequence stays old, making action targets unavailable until the new
 composer arrives. The matching opened acknowledgement never clears the workspace a second time.
+Each signed-in connection owns one selected conversation graph. The browser session starts
+its projection independently of socket collectors. Model and system prompt share one selected
+metadata observation. Runtime commits and Room rows feed the same render store, so a committed
+edit can release its generation wait before the next Room invalidation. Recover and observe the
+message topology once per accepted opening. The visible path, branch commands and watched
+message IDs belong to that exact browser selection. A stale open cannot clear a newer viewport,
+and server navigation cannot transfer it. Uploads already admitted retain their original composer.
 WebUI synchronization consumes the ordinary generation cadence without changing it. Branch inputs
 contain only structural identity/status, not growing text, timing or token counts, and are deduplicated
 before path resolution. A streamed row has no parallel durable payload subscription until its
