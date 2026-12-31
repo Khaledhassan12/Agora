@@ -1,8 +1,19 @@
 # Remote Sessions
 
 A running flag can precede the first user record. Only append synthetic progress after
-the projected user bubble for that turn. Neither a progress placeholder nor a compact
-marker confirms a send, including on paged histories.
+the projected user bubble. On every source, publish a just-delivered user tail and its
+empty assistant in the same state update, even if the runtime snapshot still trails
+the receipt. A submitted or queued input alone, an old user tail and history replay
+never start this wait. Neither a progress placeholder nor a compact marker confirms
+a send, including on paged histories. This display-only wait grants no native turn,
+Stop or control. Hand it off to native progress or content and retire it on completion,
+error, navigation, or a bounded wait without native activity.
+Any source can supply the new assistant row before its first text.
+Keep that native row and its identity when it matches the active turn and follows
+a real input, including Regenerate reusing the prior input. It owns the same
+inline activity dot as main chat until answer or card content takes over.
+Do not show an extra placeholder, revive an idle or stopped row, or treat an
+empty assistant as proof of delivery.
 
 An arriving Ask User row scrolls once while its conversation is open. Codex uses
 its validated answer envelope. Agora Desktop uses the optional askUserReply node
@@ -151,6 +162,9 @@ chip without ever transferring a binding between the two. When DeepSeek Harness
 is selected, count the distinct instances after collapsing legacy bindings for the
 same app. Render the second row (DSH App and DSH Service) only for two or more
 instances. A temporarily offline instance retains its tab and selected identity.
+Sort the top-level Harness chip at the DeepSeek Harness product position, in the
+online group whenever any instance is online. Switching instances changes neither
+the product order nor the scroll offset. Each instance keeps its own status.
 
 The ordered `sources` list
 must contain the exact `adapters` projection in relative order. Extra sources
@@ -408,7 +422,10 @@ not the menu trigger or unrelated read-only controls. Opening a menu never submi
 Sessions automatically loads the next cursor at the laid-out list bottom. Preserve rows
 and scroll position, reject repeated cursors, fence late pages and retain explicit error
 retry. There is no Refresh or Load More button; pull-to-refresh on the catalog list performs the
-existing explicit refresh, and its indicator shows only for that user pull while loading. The
+existing explicit refresh. Refresh all advertised Harness statuses on the selected device
+with one authenticated info read. Keep the pull indicator until both discovery and
+catalog loading settle, even when catalog data is cached or empty. Preserve selection
+and the last known statuses on discovery failure. Never start the indicator for polling. The
 shared Settings scaffold brings it down from the safe page top above the title, toolbar and list
 (see settings-ui-ux.md). Switching source or moving between loading, empty and populated states
 cross-fades the Sessions group over
@@ -565,10 +582,18 @@ the old suffix before native dispatch, scroll to the input in parallel for Regen
 and follow the new user row only on a confirmed edit. Revalidate the selected grant
 after the fade. Keep the old layout until the matching native turn replaces it.
 Cancellation, failed reads or rejection must release retained content without replay.
-For Previous and Next, use the ordinary switching cover. Wait until it is opaque,
-revalidate the native grant, then dispatch once. Keep the cover until the selected
-native anchor and its layout settle. An older owner without an anchor must still
-remove the outgoing path before reveal. Clear the request on navigation or error.
+For Previous, Next and confirmed message deletion, reuse the ordinary switching
+cover. Dispatch once after the mounted cover reaches full opacity and the native
+grant is revalidated. Keep it up through the verified path change and stable
+layout. A measured placeholder cannot settle the selected row or its input.
+Resolve the receipt's native anchor to its visible group. A user branch targets
+itself and an answer targets its parent input, aligned at the top within the
+list's bottom clamp. Older owners without an anchor must still remove the
+outgoing path. Only use an identifiable replacement at the same branch point.
+For deletion use main chat's surviving sibling / user ancestor rule on the loaded
+path. Compact removal and paths without a target settle without a forced scroll.
+Clear the request on navigation or error. Fork opens through normal conversation
+selection at the absolute bottom.
 An idle subagent with native message grants uses the same action row and guards
 as the main conversation. Scope all actions to the selected child.
 While a session or draft switch still paints the outgoing history under the cover,
@@ -676,8 +701,9 @@ categories or reserves from ordinary-chat defaults.
 
 The chat loading cover is the original content-area ChatApp block before the composer:
 48dp/5dp circle, 200ms opacity. Center it in ChatApp's same measured top-bar/bottom-bar available
-range, including IME changes, not in the whole body. Its lifetime is initial history opening/scroll
-settling, ended by readiness or a definitive error after the admitted fallback/health reads. Empty
+range, including IME changes. It covers the tree changes above and initial history
+opening through scroll settlement. A definitive error after the admitted fallback
+and health reads ends the opening cover. Empty
 foreground retries reuse this same cover, including local-draft retries; automatic background recovery,
 loaded-history recovery and ordinary settings changes do not restart it. The cover itself blocks touch to covered content through its
 visible enter/loading/exit lifetime, as required by application-ui.md; a background alone is not
@@ -688,8 +714,10 @@ including fast responses and superseding selections. Retain the old list with it
 payload bindings during fade-in. Replace and settle the incoming list under full opacity.
 Only the latest selection can reveal it or confirm completion.
 
-The native active turn plus native user acknowledgement drives streaming presentation.
-Never create the assistant dot before input exists. Appended SSE snapshot text supplies
+Native activity owns streaming after the initial send presentation. A source such
+as Claude Code can report the active turn and its user acknowledgement separately
+from an untagged user row. Keep the native row unchanged and place one inline dot
+beneath it. Never create the assistant dot before input exists. Appended SSE snapshot text supplies
 StreamingTextDelta boundaries to the original fade tracker; initial history/rewrites do not
 invent token events. No artificial typing timers. A history-first inactive observation cannot
 permanently close a card: later authoritative generation reactivates it through the original
@@ -1090,8 +1118,12 @@ text, addresses, passwords or raw session identifiers in interaction notificatio
 
 Resolve notification taps against the saved device and a freshly verified source and native
 account. Discard stale navigation after a manual switch. Obtain normal session grants on
-open. A notification confers no control authority. Completion notices are separate and still
-follow previously observed active turns. Test with an isolated seeded gateway using
+open. A notification confers no control authority. The service also watches completion
+without constructing Remote UI. Use scoped, bounded session metadata for discovered live
+sources, independent of the selected device and conversation. Only an observed active
+turn and a later matching completion may alert. Ignore historical completions, silent
+turns, open requests and the presented chat. No history body read, control, or native
+read-state mutation is needed. Test with an isolated seeded gateway using
 `FiloInteractionLiveTest` for question, approval and clear, plus platform and settings tests.
 
 ## Related conversations
